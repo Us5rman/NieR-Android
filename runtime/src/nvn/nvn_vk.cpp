@@ -24,6 +24,7 @@
 #include "nvn_vk.h"
 #include "live_settings.h"
 #include "platform.h"
+#include "nvn_upload_copy.h"
 
 #include <nx/game.h>
 
@@ -555,7 +556,7 @@ Upload upload_alloc(uint64_t size, uint64_t align) {
 
 Upload upload(const void* data, uint64_t size, uint64_t align) {
     Upload u = upload_alloc(size, align);
-    if (data && size) std::memcpy(u.ptr, data, size);
+    if (data && size) nx::nvn::upload_copy(u.ptr, data, size);
     return u;
 }
 

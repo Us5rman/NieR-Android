@@ -15,6 +15,7 @@
 
 #include "nvn_draw_state.h"
 #include "nvn_impact.h"
+#include "nvn_upload_copy.h"
 
 namespace nx::nvn {
 uint64_t hash_memory(const uint8_t* p, uint64_t size);  // nvn_sampler.cpp
@@ -115,7 +116,7 @@ Upload dedup_upload(const uint8_t* p, uint64_t size, uint64_t padded, uint64_t a
     }
     u = upload_alloc(padded, align);
     imp.copied(padded);
-    std::memcpy(u.ptr, p, size);
+    nx::nvn::upload_copy(u.ptr, p, size);
     if (padded > size) std::memset(u.ptr + size, 0, padded - size);
     if (upload_stats_on()) count_copy(p, size);
     g_copies[p] = {size, padded, u};
