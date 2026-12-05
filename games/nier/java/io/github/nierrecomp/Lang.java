@@ -71,15 +71,13 @@ final class Lang {
         put("60 fps (experimental)", "60 fps (expérimental)", "60 fps (experimentell)", "60 fps (sperimentale)",
                 "60 fps (experimental)", "60 fps（実験的）", "60 fps (실험적)", "60 fps（实验性）", "60 fps（實驗性）");
         put("Shadows", "Ombres", "Schatten", "Ombre", "Sombras", "影", "그림자", "阴影", "陰影");
+        put("BCn Layer", "Couche BCn", "BCn-Layer", "Livello BCn", "Camada BCn", "BCnレイヤー", "BCn 레이어", "BCn 层", "BCn 層");
         put("Off", "Désactivé", "Aus", "Disattivato", "Desativado", "オフ", "끔", "关", "關");
         put("Fullscreen (stretch)", "Plein écran (étirer)", "Vollbild (strecken)", "Schermo intero (allarga)", "Tela cheia (esticar)", "全画面（引き伸ばし）", "전체 화면 (늘이기)", "全屏（拉伸）", "全螢幕（拉伸）");
         put("On", "Activé", "An", "Attivato", "Ativado", "オン", "켬", "开", "開");
         put("Test Compiling animation", "Tester l'animation de compilation", "Kompilierungsanimation testen",
                 "Prova animazione di compilazione", "Testar animação de compilação", "コンパイルアニメーションをテスト",
                 "컴파일 애니메이션 테스트", "测试编译动画", "測試編譯動畫");
-        put("GPU BC textures (BCn layer)", "Textures BC sur GPU (couche BCn)", "BC-Texturen auf der GPU (BCn-Layer)",
-                "Texture BC su GPU (livello BCn)", "Texturas BC na GPU (camada BCn)", "GPUでBCテクスチャ変換 (BCnレイヤー)",
-                "GPU BC 텍스처 (BCn 레이어)", "GPU 处理 BC 纹理 (BCn 层)", "GPU 處理 BC 紋理 (BCn 層)");
         put("FPS counter", "Compteur de FPS", "FPS-Anzeige", "Contatore FPS", "Contador de FPS", "FPS表示", "FPS 표시",
                 "帧率显示", "FPS 顯示");
         put("On-screen controls", "Commandes tactiles", "Touch-Steuerung", "Comandi touch", "Controles na tela",

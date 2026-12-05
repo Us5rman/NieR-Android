@@ -318,8 +318,8 @@ class Launcher : Activity() {
                 listOf("64", "96", "128"),
                 listOf("64 MB", "96 MB", "128 MB"),
                 listOf("64 MB", "96 MB", "128 MB"), 1)
-        opt("NX_BCN_LAYER", "Texturas BC en GPU (capa BCn)", "GPU BC textures (BCn layer)", onOff,
-                listOf("Desactivadas", "Activadas"), listOf("Off", "On"))
+        opt("NX_BCN_LAYER", "BCn Layer", "BCn Layer", onOff,
+                listOf("Desactivado", "Activado"), listOf("Off", "On"))
         opt("NX_TOUCH_SHOW", "Controles táctiles", "On-screen controls", listOf("1", "0"),
                 listOf("Activados", "Desactivados"), listOf("On", "Off"))
         opt("NX_TOUCH_HIDE", "Ocultar controles en pantalla", "Hide on-screen controls", onOff,
@@ -470,7 +470,7 @@ class Launcher : Activity() {
             v.setPadding(insets.systemWindowInsetLeft, 0, insets.systemWindowInsetRight, 0)
             insets
         }
-        showPage(0)
+        showPage(if (hasAccess() && dataReady()) 0 else 3)
     }
 
     private fun showPage(index: Int) {
@@ -499,6 +499,9 @@ class Launcher : Activity() {
     }
 
     private fun pageGame() {
+    }
+
+    private fun pageGameFiles() {
         val access = hasAccess()
         val ready = access && dataReady()
         if (!ready) rows.note(content, statusText(), Yorha.WARN)
@@ -535,6 +538,7 @@ class Launcher : Activity() {
     }
 
     private fun pageData() {
+        pageGameFiles()
         rows.actions(content, t("Partidas guardadas", "Saves"),
                 t("Importar", "Import") to { withAccess { askImport() } },
                 t("Exportar", "Export") to { withAccess { exportSaves() } })
@@ -892,7 +896,7 @@ class Launcher : Activity() {
             java.util.zip.ZipOutputStream(FileOutputStream(out)).use { z ->
                 z.setLevel(java.util.zip.Deflater.BEST_COMPRESSION)
                 z.putNextEntry(java.util.zip.ZipEntry("info.txt")); z.write(info.toString().toByteArray()); z.closeEntry()
-                for (name in listOf("nx.log", "nx.log.prev")) {
+                for (name in listOf("nx.log", "nx.log.prev", "bcn_layer.log", "bcn_layer.log.prev")) {
                     val f = File(dataDir(), name)
                     if (f.canRead()) {
                         z.putNextEntry(java.util.zip.ZipEntry(name))

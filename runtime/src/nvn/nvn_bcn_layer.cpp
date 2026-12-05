@@ -1,8 +1,12 @@
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
 #if defined(__ANDROID__)
 #include <dlfcn.h>
+#include <fcntl.h>
+#include <unistd.h>
 #endif
 
 #include "nvn_vk.h"
@@ -54,6 +58,18 @@ bool bcn_layer_open() {
     const char* e = std::getenv("NX_BCN_LAYER");
     if (!e || e[0] == '0') return false;
     if (g_active) return true;
+    const char* debug = std::getenv("NX_DEBUG");
+    if (debug && debug[0] == '1') {
+        setenv("BCN_LAYER_LOG_LEVEL", "debug", 0);
+        const std::string path = plat::data_root() + "/bcn_layer.log";
+        std::rename(path.c_str(), (path + ".prev").c_str());
+        const int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (fd >= 0) {
+            dup2(fd, STDERR_FILENO);
+            close(fd);
+            setvbuf(stderr, nullptr, _IONBF, 0);
+        }
+    }
     void* lib = dlopen("libbcn_layer.so", RTLD_NOW | RTLD_LOCAL);
     if (!lib) {
         log("nvn/vk: BCn layer: libbcn_layer.so not loaded (%s)", dlerror());
