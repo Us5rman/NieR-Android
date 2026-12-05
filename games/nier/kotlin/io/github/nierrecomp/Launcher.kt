@@ -40,9 +40,9 @@ import java.util.zip.ZipInputStream
 
 /**
  * The home screen in front of the game (a NativeActivity, libnier.so), in the look of NieR:Automata's own menus.
- * Two panes in landscape: pages on the left (GAME, DISPLAY, CONTROLS, DATA, SYSTEM) and the play button under them,
- * the page's rows on the right. It does what the old Java launcher did: checks the player's data in Internal
- * storage/NieR Automata (asking for all-files access), prepares the game from the player's own base game, update
+ * Two panes in landscape: pages on the left (GAME, DISPLAY, CONTROLS, DATA, SYSTEM), the page's rows on the
+ * right (the play button is on the GAME page). It does what the old Java launcher did: checks the player's data in
+ * Internal storage/NieR Automata (asking for all-files access), prepares the game from the player's own base game, update
  * 1.0.3 and keys (ImportActivity), writes the options to that folder's config.txt (whose NX_* lines the runtime turns
  * into its switches), imports and exports saves, installs mods, swaps the GPU driver and exports the logs.
  * No game data, keys or dump content is ever part of the app.
@@ -415,7 +415,7 @@ class Launcher : Activity() {
         body.orientation = LinearLayout.HORIZONTAL
         root.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        // Left pane: the pages, then the play button.
+        // Left pane: the pages.
         val left = LinearLayout(this)
         left.orientation = LinearLayout.VERTICAL
         body.addView(left, LinearLayout.LayoutParams(dp(160), ViewGroup.LayoutParams.MATCH_PARENT))
@@ -439,9 +439,6 @@ class Launcher : Activity() {
         play.gravity = Gravity.CENTER
         play.setBackgroundColor(Yorha.INK_DEEP)
         play.setOnClickListener { Sfx.ok(); onPlay() }
-        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46))
-        lp.setMargins(dp(8), dp(4), dp(8), dp(8))
-        left.addView(play, lp)
 
         headerStatus = Yorha.text(this, "", 11f, Yorha.INK_SOFT, true, 0.1f)
         root.addView(DotBorder(this))
@@ -499,6 +496,10 @@ class Launcher : Activity() {
     }
 
     private fun pageGame() {
+        (play.parent as? ViewGroup)?.removeView(play)
+        val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56))
+        lp.setMargins(0, dp(14), 0, 0)
+        content.addView(play, lp)
     }
 
     private fun pageGameFiles() {

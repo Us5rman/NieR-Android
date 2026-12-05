@@ -56,10 +56,10 @@ const Named kWonder[] = {
 };
 
 const Named kP5R[] = {
-    {"A", {0.925f, 0.66f, 0.068f, kA, touch_label(kGlyphA)}},
-    {"B", {0.860f, 0.80f, 0.068f, kB, touch_label(kGlyphJumpIcon)}},  // jump: a picture, not a letter
-    {"X", {0.860f, 0.52f, 0.068f, kX, touch_label(kGlyphX)}},
-    {"Y", {0.795f, 0.66f, 0.068f, kY, touch_label(kGlyphY)}},
+    {"A", {0.925f, 0.66f, 0.076f, kA, touch_label(kGlyphJumpIcon)}},  // jump: a picture, not a letter
+    {"B", {0.860f, 0.80f, 0.076f, kB, touch_label(kGlyphB)}},
+    {"X", {0.860f, 0.52f, 0.076f, kX, touch_label(kGlyphX)}},
+    {"Y", {0.795f, 0.66f, 0.076f, kY, touch_label(kGlyphY)}},
     {"R", {0.930f, 0.08f, 0.052f, kR, touch_label(kGlyphR)}},
     {"ZR", {0.930f, 0.24f, 0.052f, kZR, touch_label(kGlyphZ, kGlyphR)}},
     {"L", {0.055f, 0.08f, 0.052f, kL, touch_label(kGlyphL)}},
