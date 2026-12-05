@@ -129,6 +129,7 @@ set(NX_RUNTIME_SOURCES
     runtime/src/nvn/nvn_format.cpp
     runtime/src/nvn/nvn_enums.cpp
     runtime/src/nvn/nvn_sampler.cpp
+    runtime/src/nvn/nvn_bcn_layer.cpp
     runtime/src/nvn/nvn_sampler_objects.cpp
     runtime/src/nvn/nvn_draw_state.cpp
     runtime/src/nvn/nvn_occlusion.cpp

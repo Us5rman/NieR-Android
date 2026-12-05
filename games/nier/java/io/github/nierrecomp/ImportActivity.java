@@ -8,6 +8,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.os.ParcelFileDescriptor;
 import android.view.View;
 import android.view.WindowManager;
@@ -26,13 +27,14 @@ import java.io.File;
  */
 public class ImportActivity extends Activity {
     static final String EXTRA_BASE = "base", EXTRA_BASE_NAME = "base_name", EXTRA_UPDATE = "update",
-            EXTRA_UPDATE_NAME = "update_name";
+            EXTRA_UPDATE_NAME = "update_name", EXTRA_TEST = "test";
 
     TextView status;
     ProgressBar bar;
     Button back;
     final Handler ui = new Handler(Looper.getMainLooper());
     volatile boolean running;
+    boolean test;
 
     String t(String spanish, String english) { return Lang.t(spanish, english); }
 
@@ -83,12 +85,22 @@ public class ImportActivity extends Activity {
         });
         root.addView(back);
         setContentView(root);
-        start();
+        if (getIntent().getBooleanExtra(EXTRA_TEST, false)) startTest();
+        else start();
     }
 
     @Override
     public void onBackPressed() {
-        if (!running) super.onBackPressed();
+        if (!running || test) super.onBackPressed();
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        if (test) {
+            running = false;
+            ui.removeCallbacksAndMessages(null);
+        }
     }
 
     void start() {
@@ -137,25 +149,57 @@ public class ImportActivity extends Activity {
             public void run() {
                 if (!running) return;
                 int[] p = Importer.progress();
-                int phase = p[0], done = p[1], total = Math.max(1, p[2]);
-                // the bar: writing the game 0-60 %, extracting 60-62 %, translating 62-99 %, finishing to 100 %
-                double share = (double) Math.min(done, total) / total;
-                int value = phase <= 1 ? (int) (600 * share) : phase == 2 ? 600 + (int) (20 * share)
-                        : phase == 3 ? 620 + (int) (370 * share) : 990;
-                bar.setProgress(value);
-                if (phase == 1 && p[2] > 0)
-                    status.setText(Lang.f("Copiando el juego con su actualización (%d de %d MB)…",
-                            "Writing the game with its update (%d of %d MB)…", done, total));
-                else if (phase == 2)
-                    status.setText(Lang.f("Extrayendo los shaders del juego (%d de %d)…", "Extracting the game's shaders (%d of %d)…",
-                            done, total));
-                else if (phase == 3)
-                    status.setText(Lang.f("Traduciendo los shaders (%d de %d)…", "Translating the shaders (%d of %d)…", done,
-                            total));
-                else if (phase == 4)
-                    status.setText(t("Terminando…", "Finishing…"));
+                show(p[0], p[1], p[2]);
                 ui.postDelayed(this, 500);
             }
         }, 500);
+    }
+
+    void show(int phase, int done, int rawTotal) {
+        int total = Math.max(1, rawTotal);
+        // the bar: writing the game 0-60 %, extracting 60-62 %, translating 62-99 %, finishing to 100 %
+        double share = (double) Math.min(done, total) / total;
+        int value = phase <= 1 ? (int) (600 * share) : phase == 2 ? 600 + (int) (20 * share)
+                : phase == 3 ? 620 + (int) (370 * share) : 990;
+        bar.setProgress(value);
+        if (phase == 1 && rawTotal > 0)
+            status.setText(Lang.f("Copiando el juego con su actualización (%d de %d MB)…",
+                    "Writing the game with its update (%d of %d MB)…", done, total));
+        else if (phase == 2)
+            status.setText(Lang.f("Extrayendo los shaders del juego (%d de %d)…", "Extracting the game's shaders (%d of %d)…",
+                    done, total));
+        else if (phase == 3)
+            status.setText(Lang.f("Traduciendo los shaders (%d de %d)…", "Translating the shaders (%d of %d)…", done,
+                    total));
+        else if (phase == 4)
+            status.setText(t("Terminando…", "Finishing…"));
+    }
+
+    void startTest() {
+        test = true;
+        running = true;
+        status.setText(t("Abriendo el juego…", "Opening the game…"));
+        final long begin = SystemClock.uptimeMillis();
+        final long length = 30000;
+        ui.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (!running) return;
+                double f = (double) (SystemClock.uptimeMillis() - begin) / length;
+                if (f >= 1) {
+                    running = false;
+                    back.setVisibility(View.VISIBLE);
+                    bar.setProgress(1000);
+                    status.setText(t("Listo. Ya puedes jugar.", "Done. You can play now."));
+                    return;
+                }
+                if (f < 0.04) show(0, 0, 0);
+                else if (f < 0.60) show(1, (int) (12288 * (f - 0.04) / 0.56), 12288);
+                else if (f < 0.64) show(2, (int) (400 * (f - 0.60) / 0.04), 400);
+                else if (f < 0.94) show(3, (int) (2400 * (f - 0.64) / 0.30), 2400);
+                else show(4, 0, 0);
+                ui.postDelayed(this, 100);
+            }
+        }, 100);
     }
 }

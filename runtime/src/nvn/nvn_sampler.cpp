@@ -69,8 +69,9 @@ VkSampler sampler_for(const SamplerInfo& s, bool shadow, bool biased) {
     }();
     ci.maxAnisotropy = std::min(s.max_anisotropy, aniso_cap);
     ci.anisotropyEnable = ci.maxAnisotropy > 1.0f;
-    ci.compareEnable = shadow;
-    ci.compareOp = shadow ? vk_compare(s.compare_func) : VK_COMPARE_OP_ALWAYS;
+    const bool compare = shadow && s.compare_mode != 0;
+    ci.compareEnable = compare;
+    ci.compareOp = compare ? vk_compare(s.compare_func) : VK_COMPARE_OP_ALWAYS;
     bool white = s.border[3] > 0.5f && s.border[0] > 0.5f;
     ci.borderColor = white ? VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE
                      : s.border[3] > 0.5f ? VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK

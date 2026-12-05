@@ -1,0 +1,2 @@
+Version: Modified Version Of Leegao's Bcn Layer By Fcharan/WinMali-Dev
+Notes: • Improved Speeds , Memory Usage Same As Native BCN ( Updated 22-10-26 )

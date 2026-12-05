@@ -51,3 +51,7 @@ SOFTWARE.
 ## libadrenotools (custom GPU driver loading), bylaws and contributors
 
 BSD 2-Clause License. The full text is in [third_party/libadrenotools/LICENSE](third_party/libadrenotools/LICENSE).
+
+## BCn Vulkan layer (libbcn_layer.so)
+
+Optional GPU BC texture transcoding layer, stripped build (third_party/bcn_layer). Check the upstream license before redistributing.

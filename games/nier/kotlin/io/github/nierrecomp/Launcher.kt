@@ -318,6 +318,8 @@ class Launcher : Activity() {
                 listOf("64", "96", "128"),
                 listOf("64 MB", "96 MB", "128 MB"),
                 listOf("64 MB", "96 MB", "128 MB"), 1)
+        opt("NX_BCN_LAYER", "Texturas BC en GPU (capa BCn)", "GPU BC textures (BCn layer)", onOff,
+                listOf("Desactivadas", "Activadas"), listOf("Off", "On"))
         opt("NX_TOUCH_SHOW", "Controles táctiles", "On-screen controls", listOf("1", "0"),
                 listOf("Activados", "Desactivados"), listOf("On", "Off"))
         opt("NX_TOUCH_HIDE", "Ocultar controles en pantalla", "Hide on-screen controls", onOff,
@@ -485,7 +487,7 @@ class Launcher : Activity() {
         when (pageNames[index].second) {
             "game" -> pageGame()
             "display" -> for (k in listOf("RESOLUTION", "NX_STRETCH", "GRAPHICS", "NX_FPS_CAP", "NX_SHADOWS",
-                    "NX_NIER_MIN_SCALE", "NX_DISABLE_BLOOM", "NX_SHOW_FPS", "NX_UPLOAD_RING_MB")) optionRow(content, k)
+                    "NX_NIER_MIN_SCALE", "NX_DISABLE_BLOOM", "NX_SHOW_FPS", "NX_UPLOAD_RING_MB", "NX_BCN_LAYER")) optionRow(content, k)
             "controls" -> pageControls()
             "data" -> pageData()
             else -> pageSystem()
@@ -553,6 +555,10 @@ class Launcher : Activity() {
                 t("Quitar", "Remove") to { removeDriver() })
         rows.section(content, t("Otros", "Other"))
         optionRow(content, "NX_DEBUG")
+        rows.actions(content, t("Animación de compilación", "Compiling animation"),
+                t("Probar animación de compilación", "Test Compiling animation") to {
+                    startActivity(Intent(this, ImportActivity::class.java).putExtra(ImportActivity.EXTRA_TEST, true))
+                })
         rows.actions(content, t("Registros de depuración", "Debug logs"),
                 t("Exportar registros", "Export logs") to { withAccess { if (config["NX_DEBUG"] == "1") exportDebugLog() else exportLogs() } })
     }

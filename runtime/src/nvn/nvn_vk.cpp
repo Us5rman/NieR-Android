@@ -121,6 +121,8 @@ bool init() {
     p_enum_instance_ext = reinterpret_cast<PFN_vkEnumerateInstanceExtensionProperties>(
         gipa(nullptr, "vkEnumerateInstanceExtensionProperties"));
     p_create_instance = reinterpret_cast<PFN_vkCreateInstance>(gipa(nullptr, "vkCreateInstance"));
+    const PFN_vkGetInstanceProcAddr host_gipa = gipa;
+    const bool bcn = bcn_layer_open();
 
     uint32_t n = 0;
     p_enum_instance_ext(nullptr, &n, nullptr);
@@ -138,7 +140,16 @@ bool init() {
     ici.pApplicationInfo = &app;
     ici.enabledExtensionCount = uint32_t(exts.size());
     ici.ppEnabledExtensionNames = exts.data();
-    if (!check(p_create_instance(&ici, nullptr, &g_instance), "vkCreateInstance")) return false;
+    VkResult instance_result = bcn ? bcn_layer_create_instance(host_gipa, &ici, &g_instance)
+                                   : p_create_instance(&ici, nullptr, &g_instance);
+    if (bcn && instance_result < 0) {
+        log("nvn/vk: BCn layer: vkCreateInstance failed (%d), continuing without it", int(instance_result));
+        bcn_layer_close();
+        g_instance = VK_NULL_HANDLE;
+        instance_result = p_create_instance(&ici, nullptr, &g_instance);
+    }
+    if (!check(instance_result, "vkCreateInstance")) return false;
+    if (bcn_layer_active()) gipa = bcn_layer_gipa();
     for (size_t k = 0; k < g_entry_count; k++)
         if (auto p = gipa(g_instance, g_entries[k].name)) *g_entries[k].pfn = p;
     p_enum_physical = reinterpret_cast<PFN_vkEnumeratePhysicalDevices>(gipa(g_instance, "vkEnumeratePhysicalDevices"));
@@ -284,7 +295,14 @@ bool init() {
     dci.enabledExtensionCount = uint32_t(dexts.size());
     dci.ppEnabledExtensionNames = dexts.data();
     dci.pNext = &features;
-    if (!check(p_create_device(g_physical, &dci, nullptr, &g_device), "vkCreateDevice")) return false;
+    VkResult device_result;
+    if (bcn_layer_active()) {
+        auto host_gdpa = reinterpret_cast<PFN_vkGetDeviceProcAddr>(host_gipa(g_instance, "vkGetDeviceProcAddr"));
+        device_result = bcn_layer_create_device(host_gipa, host_gdpa, g_physical, &dci, &g_device);
+    } else {
+        device_result = p_create_device(g_physical, &dci, nullptr, &g_device);
+    }
+    if (!check(device_result, "vkCreateDevice")) return false;
     p_vkGetDeviceQueue(g_device, g_family, 0, &g_queue);
     if (display_timing) {
         auto gdpa = reinterpret_cast<PFN_vkGetDeviceProcAddr>(

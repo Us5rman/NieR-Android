@@ -155,6 +155,7 @@ jobs:
           for h in libhook_impl.so libmain_hook.so libfile_redirect_hook.so libgsl_alloc_hook.so; do
             "$STRIP" --strip-unneeded -o "lib/$h" "build/adrenotools/src/hook/$h"
           done
+          cp third_party/bcn_layer/libbcn_layer.so lib/libbcn_layer.so
 
       - name: Upload native
         uses: actions/upload-artifact@v4

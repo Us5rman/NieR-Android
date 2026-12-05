@@ -61,6 +61,12 @@ bool vk_dynamic_rendering();  // core 1.3 dynamic rendering; without it, render 
 const VkPhysicalDeviceFeatures& vk_features();
 bool is_xclipse();
 bool is_mali();
+bool bcn_layer_open();
+void bcn_layer_close();
+bool bcn_layer_active();
+PFN_vkGetInstanceProcAddr bcn_layer_gipa();
+VkResult bcn_layer_create_instance(PFN_vkGetInstanceProcAddr next_gipa, const VkInstanceCreateInfo* ci, VkInstance* out);
+VkResult bcn_layer_create_device(PFN_vkGetInstanceProcAddr next_gipa, PFN_vkGetDeviceProcAddr next_gdpa, VkPhysicalDevice physical, const VkDeviceCreateInfo* ci, VkDevice* out);
 bool is_adreno();
 bool is_adreno_8xx();
 bool is_adreno_6xx_or_older();

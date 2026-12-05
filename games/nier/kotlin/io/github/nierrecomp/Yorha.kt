@@ -161,7 +161,7 @@ class YorhaRows(private val ctx: Context) {
         background = chipBackground()
         setTextColor(Yorha.flipOnPress(Yorha.INK_DEEP))
         isClickable = true
-        setOnClickListener { Sfx.ok(); click() }
+        setOnClickListener { Sfx.select(); click() }
     }
 
     private fun chipParams(): LinearLayout.LayoutParams =
