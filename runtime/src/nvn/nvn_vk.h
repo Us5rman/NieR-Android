@@ -377,6 +377,7 @@ void gpu_profile_log(uint64_t frames);
 
 namespace replay {
 void dedup_reset();  // nvn_dedup.cpp
+uint64_t dedup_epoch();  // nvn_dedup.cpp: changes whenever dedup forgets copies (guest bytes may have changed)
 bool written_separate();         // nvn_written.cpp (nvn_draw_state.h)
 uint64_t written_bind_count();   // nvn_written.cpp: written_bind calls so far (a dispatch bound storage it writes)
 void written_carry(VkCommandBuffer cb);  // nvn_written.cpp: end of a deferred submit, before frame_submit

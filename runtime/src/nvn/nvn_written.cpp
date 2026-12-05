@@ -447,6 +447,78 @@ bool written_indirect(VkCommandBuffer cb, const uint8_t* p) {
     return true;
 }
 
+// The smallest and largest index of a draw, primitive restarts left out (mn is UINT32_MAX when every index restarts).
+// The restart value is the largest of its type, so it never lowers the minimum; the maximum reads it as 0.
+template <typename T>
+static void index_span_scalar(const T* p, uint32_t count, uint32_t& mn, uint32_t& mx) {
+    constexpr T restart = T(~T(0));
+    T lo = restart, hi = 0;
+    for (uint32_t k = 0; k < count; k++) {
+        const T v = p[k];
+        lo = std::min(lo, v);
+        hi = std::max(hi, T(v == restart ? 0 : v));
+    }
+    mn = lo == restart ? UINT32_MAX : lo, mx = hi;
+}
+
+static void index_span(const uint8_t* p, uint32_t count, uint32_t size, uint32_t& mn, uint32_t& mx) {
+#if defined(__aarch64__) || defined(_M_ARM64)
+    if (size == 2) {
+        const auto* w = reinterpret_cast<const uint16_t*>(p);
+        const uint16x8_t restart = vdupq_n_u16(0xFFFF);
+        uint16x8_t lo = restart, hi = vdupq_n_u16(0);
+        uint32_t k = 0;
+        for (; k + 16 <= count; k += 16) {
+            const uint16x8_t a = vld1q_u16(w + k), b = vld1q_u16(w + k + 8);
+            lo = vminq_u16(lo, vminq_u16(a, b));
+            hi = vmaxq_u16(hi, vmaxq_u16(vbicq_u16(a, vceqq_u16(a, restart)), vbicq_u16(b, vceqq_u16(b, restart))));
+        }
+        uint16_t l = vminvq_u16(lo), h = vmaxvq_u16(hi);
+        for (; k < count; k++) l = std::min(l, w[k]), h = std::max(h, uint16_t(w[k] == 0xFFFF ? 0 : w[k]));
+        mn = l == 0xFFFF ? UINT32_MAX : l, mx = h;
+        return;
+    }
+    if (size == 4) {
+        const auto* w = reinterpret_cast<const uint32_t*>(p);
+        const uint32x4_t restart = vdupq_n_u32(0xFFFFFFFFu);
+        uint32x4_t lo = restart, hi = vdupq_n_u32(0);
+        uint32_t k = 0;
+        for (; k + 8 <= count; k += 8) {
+            const uint32x4_t a = vld1q_u32(w + k), b = vld1q_u32(w + k + 4);
+            lo = vminq_u32(lo, vminq_u32(a, b));
+            hi = vmaxq_u32(hi, vmaxq_u32(vbicq_u32(a, vceqq_u32(a, restart)), vbicq_u32(b, vceqq_u32(b, restart))));
+        }
+        uint32_t l = vminvq_u32(lo), h = vmaxvq_u32(hi);
+        for (; k < count; k++) l = std::min(l, w[k]), h = std::max(h, w[k] == 0xFFFFFFFFu ? 0u : w[k]);
+        mn = l == 0xFFFFFFFFu ? UINT32_MAX : l, mx = h;
+        return;
+    }
+#endif
+    if (size == 1) index_span_scalar(p, count, mn, mx);
+    else if (size == 2) index_span_scalar(reinterpret_cast<const uint16_t*>(p), count, mn, mx);
+    else index_span_scalar(reinterpret_cast<const uint32_t*>(p), count, mn, mx);
+}
+
+// The same mesh is drawn again in the depth, shadow and colour passes of a submit: its span is kept per address and
+// count, for as long as dedup's copies of guest bytes stay valid (dedup_epoch) and no dispatch writes them.
+struct SpanEntry {
+    const uint8_t* p = nullptr;
+    uint32_t count = 0, size = 0, mn = 0, mx = 0;
+    uint64_t epoch = 0;
+};
+static SpanEntry g_spans[512];
+
+static void index_span_cached(const uint8_t* p, uint32_t count, uint32_t size, uint32_t& mn, uint32_t& mx) {
+    SpanEntry& e = g_spans[(uintptr_t(p) >> 3 ^ uintptr_t(p) >> 12 ^ count) & 511];
+    const uint64_t epoch = dedup_epoch();
+    if (e.p == p && e.count == count && e.size == size && e.epoch == epoch) {
+        mn = e.mn, mx = e.mx;
+        return;
+    }
+    index_span(p, count, size, mn, mx);
+    if (!written_overlaps(p, uint64_t(count) * size)) e = {p, count, size, mn, mx, epoch};
+}
+
 // The vertices [lo, hi] and the last instance a draw fetches; false when unknown (no count, no indices).
 static bool fetched_range(bool indexed, const Cmd& c, uint64_t& lo, uint64_t& hi, uint64_t& inst_lo, uint64_t& inst_hi) {
     uint32_t count = uint32_t(indexed ? c.i[0] : c.i[1]);
@@ -454,13 +526,8 @@ static bool fetched_range(bool indexed, const Cmd& c, uint64_t& lo, uint64_t& hi
     if (indexed) {
         const uint8_t* p = guest_bytes(c.a[0]);
         if (!p) return false;
-        uint32_t isz = index_size(c.mask), restart = isz == 1 ? 0xFF : isz == 2 ? 0xFFFF : 0xFFFFFFFFu;
         uint32_t mn = UINT32_MAX, mx = 0;
-        for (uint32_t k = 0; k < count; k++) {
-            uint32_t v = isz == 1 ? p[k] : isz == 2 ? reinterpret_cast<const uint16_t*>(p)[k] : reinterpret_cast<const uint32_t*>(p)[k];
-            if (v == restart) continue;
-            mn = std::min(mn, v), mx = std::max(mx, v);
-        }
+        index_span_cached(p, count, index_size(c.mask), mn, mx);
         if (mn == UINT32_MAX || int64_t(mn) + c.i[1] < 0) return false;
         lo = uint64_t(int64_t(mn) + c.i[1]), hi = uint64_t(int64_t(mx) + c.i[1]);
     } else {

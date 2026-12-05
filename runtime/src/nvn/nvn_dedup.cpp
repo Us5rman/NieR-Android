@@ -43,6 +43,7 @@ struct Front {
 };
 Front g_front[1024];
 uint64_t g_generation = 1;
+uint64_t g_invalidations = 0;
 Front& front_of(const uint8_t* p) { return g_front[(uintptr_t(p) >> 4 ^ uintptr_t(p) >> 14) & 1023]; }
 
 // NX_UPLOAD_STATS: bytes copied per kind, and of those the bytes equal to the last copy of the same address and size.
@@ -127,7 +128,10 @@ Upload dedup_upload(const uint8_t* p, uint64_t size, uint64_t padded, uint64_t a
 
 void dedup_reset() { g_copies.clear(), g_generation++; }
 
+uint64_t dedup_epoch() { return g_generation + g_invalidations; }
+
 void dedup_invalidate(const uint8_t* p, uint64_t size) {
+    g_invalidations++;
     // Entries starting before p may still reach into it: look back over the few that can.
     auto it = g_copies.lower_bound(p + size);
     while (it != g_copies.begin()) {
