@@ -58,9 +58,9 @@ struct VertexSource {
 std::unordered_map<const uint8_t*, VertexSource> g_vertex_by_addr;
 
 bool upload_stats_on() {
-    static const bool on = [] {  // on by default (NX_UPLOAD_STATS=0 turns it off)
+    static const bool on = [] {  // off by default (it hashes a share of every copy); NX_UPLOAD_STATS=1 turns it on
         const char* e = std::getenv("NX_UPLOAD_STATS");
-        return !(e && e[0] == '0');
+        return e && e[0] == '1';
     }();
     return on;
 }

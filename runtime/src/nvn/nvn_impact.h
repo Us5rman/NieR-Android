@@ -1,4 +1,4 @@
-// Where the frame's time goes (always on; NX_IMPACT=0 turns it off). Scopes time the replay thread's work by category,
+// Where the frame's time goes (off by default, the timers cost CPU on every draw; NX_IMPACT=1 turns it on). Scopes time the replay thread's work by category,
 // exclusive of nested scopes (a buffer copy inside a descriptor-set build counts as the copy). nvn_vk.cpp's log_timing
 // prints each category as ms per frame and as a share of the frame, heaviest first.
 #pragma once
@@ -26,7 +26,7 @@ inline std::atomic<uint64_t> g_shadow_seen{0}, g_shadow_skipped{0}, g_draws{0}, 
 inline bool enabled() {
     static const bool on = [] {
         const char* e = std::getenv("NX_IMPACT");
-        return !(e && e[0] == '0');
+        return e && e[0] == '1';
     }();
     return on;
 }

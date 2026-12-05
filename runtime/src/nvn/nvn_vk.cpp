@@ -661,6 +661,7 @@ void end_and_wait(VkSemaphore wait, VkSemaphore signal) {
 // frame's wall time, heaviest first, then what the replay thread does not account for.
 void impact_log(uint64_t frames, uint64_t wall_ns, const Timing& t) {
     using namespace impact;
+    if (!enabled()) return;
     if (!enabled() || !frames) return;
     struct Row {
         int cat;
