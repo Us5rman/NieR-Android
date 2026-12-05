@@ -17,6 +17,7 @@
 #include "nvn_ultrawide.h"
 #include "platform.h"
 #include "live_settings.h"
+#include "nvn_impact.h"
 
 namespace nx::nvn {
 
@@ -583,11 +584,22 @@ bool live_ui_draw(const Targets& t) {
 }
 
 bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, const Cmd& c) {
+    impact::Scope imp(impact::kDrawRecord);
     g_stats.total++;
+    impact::g_draws.fetch_add(1, std::memory_order_relaxed);
     if (g_state.rasterizer_discard || !g_state.render_enable) return false;  // nothing reaches the targets
-    if (shadow_draw_skipped(t)) return false;
-    if (plat::kDiagnostics && shadow_like(t)) diag_shadow_draw(t);
-    if (bloom_draw_skipped(t)) return false;
+    if (shadow_draw_skipped(t)) {
+        impact::g_shadow_skipped.fetch_add(1, std::memory_order_relaxed);
+        return false;
+    }
+    if (shadow_like(t)) {  // a draw into a shadow map that was not skipped
+        impact::g_shadow_seen.fetch_add(1, std::memory_order_relaxed);
+        if (plat::kDiagnostics) diag_shadow_draw(t);
+    }
+    if (bloom_draw_skipped(t)) {
+        impact::g_bloom_skipped.fetch_add(1, std::memory_order_relaxed);
+        return false;
+    }
     static thread_local std::vector<const ShaderInfo*> combined;
     const auto* shaders = bound_graphics_shaders(combined);
     if (!shaders || shaders->empty()) {

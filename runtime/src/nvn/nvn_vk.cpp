@@ -20,7 +20,9 @@
 #include <tuple>
 #include <vector>
 
+#include "nvn_impact.h"
 #include "nvn_vk.h"
+#include "live_settings.h"
 #include "platform.h"
 
 #include <nx/game.h>
@@ -350,8 +352,10 @@ bool init() {
         uint64_t ring_mb = 96;
 #if defined(_SC_PHYS_PAGES) && defined(_SC_PAGESIZE)
         double ram_gb = double(sysconf(_SC_PHYS_PAGES)) * double(sysconf(_SC_PAGESIZE)) / double(1ull << 30);
-        if (ram_gb >= 7.0) {
-            ring_mb = 128;  // 8GB+ phones: large maps need 128MB to prevent upload ring spills
+        if (ram_gb >= 10.0) {
+            ring_mb = 256;  // 10GB+ phones: two submits in flight, each up to ~110 MB in busy scenes
+        } else if (ram_gb >= 7.0) {
+            ring_mb = 192;  // 8GB+ phones: large maps need more than 128MB to prevent upload ring spills
         } else if (ram_gb < 5.0) {
             ring_mb = 64;   // 4GB devices: conserve memory
         }
@@ -652,10 +656,50 @@ void end_and_wait(VkSemaphore wait, VkSemaphore signal) {
     frame_times().encode_ns += t1 - t0, frame_times().fence_ns += plat::monotonic_ns() - t1;
 }
 
+// Where the frame goes: the replay thread's work by category (nvn_impact.h) as ms per frame and as a share of the
+// frame's wall time, heaviest first, then what the replay thread does not account for.
+void impact_log(uint64_t frames, uint64_t wall_ns, const Timing& t) {
+    using namespace impact;
+    if (!enabled() || !frames) return;
+    struct Row {
+        int cat;
+        uint64_t ns, calls, bytes;
+    };
+    std::vector<Row> rows;
+    for (int c = 0; c < kCats; c++) {
+        Row r{c, g_totals.ns[c].exchange(0), g_totals.calls[c].exchange(0), g_totals.bytes[c].exchange(0)};
+        if (r.ns) rows.push_back(r);
+    }
+    const uint64_t draws = g_draws.exchange(0), shadow_seen = g_shadow_seen.exchange(0),
+                   shadow_skipped = g_shadow_skipped.exchange(0), bloom_skipped = g_bloom_skipped.exchange(0);
+    if (!wall_ns) return;
+    std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.ns > b.ns; });
+    const double f = double(frames), frame_ms = double(wall_ns) / 1e6 / f;
+    auto ms = [&](uint64_t ns) { return double(ns) / 1e6 / f; };
+    auto pct = [&](double v) { return 100.0 * v / frame_ms; };
+    const double thread = ms(t.replay_ns + t.encode_ns + t.fence_ns + t.present_ns);
+    log("nvn/vk: impact over %llu frames (%.1f ms each): replay thread %.1f ms (%.0f%%: replay %.1f, encode %.1f, fence "
+        "%.1f, present %.1f); elsewhere %.1f ms (%.0f%%: the game's own threads, waits, GPU)",
+        (unsigned long long)frames, frame_ms, thread, pct(thread), ms(t.replay_ns), ms(t.encode_ns), ms(t.fence_ns),
+        ms(t.present_ns), std::max(0.0, frame_ms - thread), pct(std::max(0.0, frame_ms - thread)));
+    int rank = 1;
+    for (const Row& r : rows)
+        log("nvn/vk: impact #%d %s: %.2f ms per frame = %.1f%% of the frame (%.0f calls, %.1f MB copied per frame)",
+            rank++, kNames[r.cat], ms(r.ns), pct(ms(r.ns)), double(r.calls) / f, double(r.bytes) / 1e6 / f);
+    const std::string shadows = plat::live_env("NX_SHADOWS", "unset"), bloom = plat::live_env("NX_DISABLE_BLOOM", "unset");
+    log("nvn/vk: impact draws: %.0f per frame; shadow-map draws replayed %.0f, skipped %.0f (NX_SHADOWS=%s); bloom draws "
+        "skipped %.0f (NX_DISABLE_BLOOM=%s)",
+        double(draws) / f, double(shadow_seen) / f, double(shadow_skipped) / f, shadows.c_str(),
+        double(bloom_skipped) / f, bloom.c_str());
+    if (!rows.empty())
+        log("nvn/vk: impact heaviest: %s, %.1f%% of the frame", kNames[rows[0].cat], pct(ms(rows[0].ns)));
+}
+
 void log_timing(uint64_t frames) {
     auto ms = [&](uint64_t ns) { return double(ns) / 1e6 / double(frames); };
     static uint64_t last = 0;  // wall clock: the real frame rate
     uint64_t now = plat::monotonic_ns();
+    const uint64_t wall_ns = last ? now - last : 0;
     double fps = last ? double(frames) * 1e9 / double(now - last) : 0.0;
     last = now;
     const Timing& t = g_timing;
@@ -665,6 +709,7 @@ void log_timing(uint64_t frames) {
         (unsigned long long)frames, fps, double(t.submits) / double(frames), ms(t.replay_ns), ms(t.encode_ns),
         ms(t.fence_ns), ms(t.submit_ns > known ? t.submit_ns - known : 0), ms(t.present_ns),
         double(t.upload_bytes) / 1e6 / double(frames));
+    impact_log(frames, wall_ns, t);
     frame_log(frames);
     diag_log(frames);
     gpu_probe_log();

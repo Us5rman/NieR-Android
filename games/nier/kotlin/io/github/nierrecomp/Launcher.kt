@@ -315,9 +315,9 @@ class Launcher : Activity() {
         opt("NX_DEBUG", "Modo depuración", "Debug mode", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
         opt("NX_SHOW_FPS", "Contador de FPS", "FPS counter", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
         opt("NX_UPLOAD_RING_MB", "Buffer de carga GPU", "GPU upload buffer",
-                listOf("64", "96", "128"),
-                listOf("64 MB", "96 MB", "128 MB"),
-                listOf("64 MB", "96 MB", "128 MB"), 1)
+                listOf("auto", "96", "128", "192", "256", "384"),
+                listOf("Automático", "96 MB", "128 MB", "192 MB", "256 MB", "384 MB"),
+                listOf("Auto", "96 MB", "128 MB", "192 MB", "256 MB", "384 MB"), 0)
         opt("NX_BCN_LAYER", "BCn Layer", "BCn Layer", onOff,
                 listOf("Desactivado", "Activado"), listOf("Off", "On"))
         opt("NX_TOUCH_SHOW", "Controles táctiles", "On-screen controls", listOf("1", "0"),

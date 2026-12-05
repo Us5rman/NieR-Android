@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "nvn_astc.h"
+#include "nvn_impact.h"
 #include "nvn_pipeline.h"
 #include "nvn_tiling.h"
 #include "platform.h"
@@ -315,6 +316,7 @@ static void upload_texture_impl(VkCommandBuffer cb, const Texture& t, GpuImage& 
 }
 
 void upload_texture(VkCommandBuffer cb, const Texture& t, GpuImage& img, uint64_t lo, uint64_t hi) {
+    impact::Scope imp(impact::kTextureUpload);
     const uint64_t before = g_stage_bytes;
     const bool again = img.uploaded;
     upload_texture_impl(cb, t, img, lo, hi);

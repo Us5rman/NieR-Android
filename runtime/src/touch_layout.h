@@ -13,6 +13,8 @@ enum Glyph : uint32_t {
     kGlyphNone, kGlyphA, kGlyphB, kGlyphX, kGlyphY, kGlyphL, kGlyphR, kGlyphZ, kGlyphPlus, kGlyphMinus,
     kGlyphUp, kGlyphDown, kGlyphLeft, kGlyphRight, kGlyph3, kGlyphDigit0,  // ..kGlyphDigit0 + 9
 };
+// Label 31: no glyph, the jump button's picture drawn by overlay.frag.
+constexpr Glyph kGlyphJumpIcon = static_cast<Glyph>(31);
 constexpr uint32_t touch_label(Glyph first, Glyph second = kGlyphNone) { return first | uint32_t(second) << 5; }
 
 struct TouchButton {

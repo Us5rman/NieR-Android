@@ -11,6 +11,8 @@
 // Only bytes seen unchanged by kStableSeen submits in a row get a copy here: the first version cached everything, and
 // the blocks rewritten every frame (~900 a frame on the title) churned a first-fit allocator over thousands of free
 // ranges: 10.6 fps against 12.6 without the cache. Copies come from power-of-two size classes now (O(1)). NX_BUFFER_CACHE=1: on (off by default until measured).
+#include <unistd.h>
+
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
@@ -87,15 +89,20 @@ struct {
 
 bool on() {
     static const bool v = [] {
-        const char* e = std::getenv("NX_BUFFER_CACHE");  // off until measured on the tablet
-        return e && e[0] == '1';
+        const char* e = std::getenv("NX_BUFFER_CACHE");  // on by default; NX_BUFFER_CACHE=0 turns it off
+        return !(e && e[0] == '0');
     }();
     return v;
 }
 
 uint64_t budget() {
     if (!g_budget) {
-        long mb = std::getenv("NX_BUFFER_CACHE_MB") ? std::atol(std::getenv("NX_BUFFER_CACHE_MB")) : 128;
+        long mb = 128;
+#if defined(__ANDROID__) && defined(_SC_PHYS_PAGES) && defined(_SC_PAGESIZE)
+        const double ram_gb = double(sysconf(_SC_PHYS_PAGES)) * double(sysconf(_SC_PAGESIZE)) / double(1ull << 30);
+        mb = ram_gb >= 10.0 ? 256 : ram_gb >= 7.0 ? 192 : ram_gb >= 5.0 ? 128 : 64;
+#endif
+        if (std::getenv("NX_BUFFER_CACHE_MB")) mb = std::atol(std::getenv("NX_BUFFER_CACHE_MB"));
         g_budget = uint64_t(std::clamp(mb, 16l, 1024l)) << 20;
     }
     return g_budget;

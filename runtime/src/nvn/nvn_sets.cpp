@@ -9,6 +9,7 @@
 #include <string>
 
 #include "nvn_draw_state.h"
+#include "nvn_impact.h"
 #include "nvn_ultrawide.h"
 
 namespace nx::nvn::replay {
@@ -279,6 +280,8 @@ VkDescriptorBufferInfo buffer_of(VkCommandBuffer cb, const void* bytes, uint64_t
         Upload u = written_bind(cb, p, size, n);
         return {u.buffer, u.offset, n};
     }
+    impact::Scope scratch(impact::kHostScratch);
+    scratch.copied(n);
     Upload u = upload_alloc(n, 256);
     std::memset(u.ptr, 0, n);
     if (bytes && size) std::memcpy(u.ptr, bytes, size);
@@ -406,6 +409,7 @@ void texture_for(uint64_t handle, uint64_t& texture, SamplerInfo& sampler, ViewI
 // passes when textures or images need them. A set is allocated when its first binding is written: the sets no stage
 // declares anything in (usually two of the four) are neither allocated nor bound.
 void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shaders, const ProgramLayout& layout) {
+    impact::Scope imp(impact::kDescSets);
     Descriptors& d = g_sets;
     if (draw_slow(kSlowScratch))
         d = Descriptors{};
@@ -589,6 +593,7 @@ void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shader
 // sets build_sets allocated are bound, in ascending order (each bind leaves the lower sets, bound with this same
 // layout, undisturbed).
 void bind_sets(VkCommandBuffer cb, VkPipelineBindPoint point, const ProgramLayout& layout) {
+    impact::Scope imp(impact::kDescSets);
     Descriptors& d = g_sets;
     if (set_cache_on()) resolve_sets(layout);
     if (!d.writes.empty()) p_vkUpdateDescriptorSets(vk_device(), uint32_t(d.writes.size()), d.writes.data(), 0, nullptr);

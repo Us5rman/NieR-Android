@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "nvn_draw_state.h"
+#include "nvn_impact.h"
 
 namespace nx::nvn {
 uint64_t hash_memory(const uint8_t* p, uint64_t size);  // nvn_sampler.cpp
@@ -45,7 +46,7 @@ Front& front_of(const uint8_t* p) { return g_front[(uintptr_t(p) >> 4 ^ uintptr_
 
 // NX_UPLOAD_STATS: bytes copied per kind, and of those the bytes equal to the last copy of the same address and size.
 struct KindStats {
-    uint64_t copies = 0, bytes = 0, same = 0;
+    uint64_t copies = 0, bytes = 0, same = 0, sampled = 0;  // same / sampled: only a 1 in 8 sample of addresses is hashed
 };
 KindStats g_kind[kUploadKinds];
 std::unordered_map<const uint8_t*, std::pair<uint64_t, uint64_t>> g_last_hash;  // address -> (size, hash)
@@ -55,17 +56,23 @@ struct VertexSource {
 std::unordered_map<const uint8_t*, VertexSource> g_vertex_by_addr;
 
 bool upload_stats_on() {
-    static const bool on = std::getenv("NX_UPLOAD_STATS") != nullptr;
+    static const bool on = [] {  // on by default (NX_UPLOAD_STATS=0 turns it off)
+        const char* e = std::getenv("NX_UPLOAD_STATS");
+        return !(e && e[0] == '0');
+    }();
     return on;
 }
 
 void count_copy(const uint8_t* p, uint64_t size) {
     KindStats& k = g_kind[g_upload_kind < kUploadKinds ? g_upload_kind : kUploadOther];
     k.copies++, k.bytes += size;
-    const uint64_t h = hash_memory(p, size);
-    auto& last = g_last_hash[p];
-    if (last.first == size && last.second == h) k.same += size;
-    last = {size, h};
+    if (((uintptr_t(p) >> 4) & 7) == 0) {  // the same addresses every time, so "same as the last copy" stays valid
+        const uint64_t h = hash_memory(p, size);
+        auto& last = g_last_hash[p];
+        if (last.first == size && last.second == h) k.same += size;
+        last = {size, h};
+        k.sampled += size;
+    }
     if (g_upload_kind == kUploadVertex) {  // which vertex buffers the bytes come from (top list in dedup_log)
         auto& v = g_vertex_by_addr[p];
         v.bytes += size, v.copies++, v.size = size;
@@ -77,6 +84,10 @@ void count_copy(const uint8_t* p, uint64_t size) {
 UploadKind g_upload_kind = kUploadOther;
 
 Upload dedup_upload(const uint8_t* p, uint64_t size, uint64_t padded, uint64_t align) {
+    impact::Scope imp(g_upload_kind == kUploadVertex  ? impact::kVertexCopy
+                      : g_upload_kind == kUploadIndex ? impact::kIndexCopy
+                      : g_upload_kind == kUploadBlock ? impact::kBlockCopy
+                                                      : impact::kOtherCopy);
     if (!p || !size) {
         Upload u = upload_alloc(padded, align);
         std::memset(u.ptr, 0, padded);
@@ -103,6 +114,7 @@ Upload dedup_upload(const uint8_t* p, uint64_t size, uint64_t padded, uint64_t a
         return u;
     }
     u = upload_alloc(padded, align);
+    imp.copied(padded);
     std::memcpy(u.ptr, p, size);
     if (padded > size) std::memset(u.ptr + size, 0, padded - size);
     if (upload_stats_on()) count_copy(p, size);
@@ -159,8 +171,9 @@ void dedup_log() {
     for (int k = 0; k < kUploadKinds; k++) {
         KindStats& s = g_kind[k];
         if (s.copies)
-            log("nvn: uploads of %s: %llu copies, %.1f MB, %.0f%% the same as their last copy", names[k],
-                (unsigned long long)s.copies, double(s.bytes) / 1e6, 100.0 * double(s.same) / double(s.bytes));
+            log("nvn: uploads of %s: %llu copies, %.1f MB, %.0f%% the same as their last copy (sampled)", names[k],
+                (unsigned long long)s.copies, double(s.bytes) / 1e6,
+                s.sampled ? 100.0 * double(s.same) / double(s.sampled) : 0.0);
         s = {};
     }
     if (!g_vertex_by_addr.empty()) {

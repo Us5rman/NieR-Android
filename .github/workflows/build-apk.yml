@@ -129,6 +129,14 @@ jobs:
           key: ccache-${{ env.NDK }}-${{ github.sha }}
           restore-keys: ccache-${{ env.NDK }}-
 
+      - name: Shaders
+        run: |
+          export PATH="$(dirname "$(ls "$ANDROID_HOME"/ndk/$NDK/shader-tools/*/glslc | head -n 1)"):$PATH"
+          python3 tools/gen_spirv_inc.py runtime/src/nvn/nvn_present_spirv.inc \
+            kFragment=tools/shaders/present/present.frag \
+            kOverlayVertex=tools/shaders/present/overlay.vert \
+            kOverlayFragment=tools/shaders/present/overlay.frag
+
       - name: Configure
         env:
           VULKAN_SDK: ${{ github.workspace }}/private/third_party/vk-android
