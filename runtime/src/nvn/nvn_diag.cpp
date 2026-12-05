@@ -107,7 +107,7 @@ void diag_shadow_draw(const Targets& t) {
     if (!d) return;
     uint32_t colours = 0;
     for (uint32_t k = 0; k < t.color_count; k++) colours += t.colors[k] != 0;
-    const State& s = g_state;
+    const replay::State& s = replay::g_state;
     char key[320];
     std::snprintf(key, sizeof key,
                   "%ux%u vkfmt %d colours %u: depth test %u write %u func %u range %g..%g bias %g/%g/%g clamp %d "
