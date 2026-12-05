@@ -122,7 +122,10 @@ bool staging_candidate(uint64_t size) {
 
 // Room for one texture's upload: a staging buffer of its own when it is big (or the submit already is), else the ring.
 // NX_STAGING_RING=1: always the ring, as before (bisecting).
+uint64_t g_stage_bytes = 0;
+
 Upload texture_stage(uint64_t size) {
+    g_stage_bytes += size;
     static const bool ring_only = std::getenv("NX_STAGING_RING") != nullptr;
     if (!ring_only && staging_candidate(size) && staging_wanted(size)) return staging_alloc(size);
     return upload_alloc(size, 16);
@@ -155,7 +158,7 @@ void clear_image(VkCommandBuffer cb, GpuImage& img, bool magenta) {
 // Uploads of large pitch-linear textures: the CPU-written pictures of a film (nvn_queue.cpp counts them per present).
 std::atomic<uint64_t> g_linear_uploads{0};
 
-void upload_texture(VkCommandBuffer cb, const Texture& t, GpuImage& img, uint64_t lo, uint64_t hi) {
+static void upload_texture_impl(VkCommandBuffer cb, const Texture& t, GpuImage& img, uint64_t lo, uint64_t hi) {
     if (t.stride && uint64_t(t.width) * t.height >= 640 * 360) {
         g_linear_uploads++;
         static long trace = std::getenv("NX_TRACE_VIDEO") ? 3 * std::atol(std::getenv("NX_TRACE_VIDEO")) : 0;
@@ -309,6 +312,13 @@ void upload_texture(VkCommandBuffer cb, const Texture& t, GpuImage& img, uint64_
     transition(cb, img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     p_vkCmdCopyBufferToImage(cb, u.buffer, img.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, uint32_t(copies.size()),
                              copies.data());
+}
+
+void upload_texture(VkCommandBuffer cb, const Texture& t, GpuImage& img, uint64_t lo, uint64_t hi) {
+    const uint64_t before = g_stage_bytes;
+    const bool again = img.uploaded;
+    upload_texture_impl(cb, t, img, lo, hi);
+    diag_texture_upload(t, img, g_stage_bytes - before, again, lo, hi);
 }
 
 bool upload_region(VkCommandBuffer cb, const Texture& t, GpuImage& img, uint32_t level, uint32_t layer0,

@@ -45,9 +45,17 @@
             android:theme="@style/Fullscreen"
             android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
+        <!-- The in-game side menu (the back button), over the game. -->
+        <activity
+            android:name=".GameMenu"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen"
+            android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
         <!-- The game. Exported: test runs can start it directly with adb. -->
         <activity
-            android:name="android.app.NativeActivity"
+            android:name=".GameActivity"
             android:exported="true"
             android:screenOrientation="sensorLandscape"
             android:resizeableActivity="false"

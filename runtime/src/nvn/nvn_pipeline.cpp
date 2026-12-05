@@ -980,7 +980,7 @@ uint64_t g_not_ready[6];  // why sampled_ready said no: no image, dirty, texel w
 
 bool sampled_ready(uint64_t texture) {
     Texture* t = get<Texture>(texture);
-    if (!t || !t->image) return g_not_ready[0]++, false;  // no image yet (missing textures are the caller's)
+    if (!t || !t->image) return g_not_ready[0]++, diag_no_image(texture), false;  // no image yet (missing textures are the caller's)
     check_linear_content(*t);
     if (t->dirty && !t->image->rendered) return g_not_ready[1]++, false;
     if (t->has_writes.load(std::memory_order_acquire)) return g_not_ready[2]++, false;  // no lock (nvn.h)
@@ -1114,10 +1114,13 @@ VkImageView sampled_view(VkCommandBuffer cb, uint64_t texture, const ImageShape&
     GpuImage* img = ensure_contents(cb, texture);
     static uint64_t no_image = 0, incompatible = 0;
     if (!img) {
+        diag_no_image(texture);
         if (++no_image % 100000 == 1) log("nvn/vk: dummy sampled: %llu with no image, %llu with an incompatible view",
                                           (unsigned long long)no_image, (unsigned long long)incompatible);
         return dummy_view(cb, shape);
     }
+    if (shape.depth)
+        if (const Texture* dt = get<Texture>(texture)) diag_depth_sample(*dt, *img);
     *layout = img->rendered ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     transition(cb, *img, *layout);
     // The swizzle belongs to the texture (its builder, or its pool view), not to the image: an image may be shared

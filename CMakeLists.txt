@@ -109,6 +109,7 @@ set(NX_RUNTIME_SOURCES
     runtime/src/hle_opus.cpp
     runtime/src/input_script.cpp
     runtime/src/touch_layout.cpp
+    runtime/src/live_settings.cpp
     runtime/src/perf_hint.cpp
     runtime/src/frame_stats.cpp
     runtime/src/write_watch.cpp
@@ -129,6 +130,7 @@ set(NX_RUNTIME_SOURCES
     runtime/src/nvn/nvn_format.cpp
     runtime/src/nvn/nvn_enums.cpp
     runtime/src/nvn/nvn_sampler.cpp
+    runtime/src/nvn/nvn_diag.cpp
     runtime/src/nvn/nvn_bcn_layer.cpp
     runtime/src/nvn/nvn_sampler_objects.cpp
     runtime/src/nvn/nvn_draw_state.cpp

@@ -275,7 +275,7 @@ class Launcher : Activity() {
         if (!dataReady()) { nextStep(); return }
         SaveFiles.convertExistingSaves()
         save()
-        startActivity(Intent(this, android.app.NativeActivity::class.java))
+        startActivity(Intent(this, GameActivity::class.java))
     }
 
     // ---- options ------------------------------------------------------------------------------------------------

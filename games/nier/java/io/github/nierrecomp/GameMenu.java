@@ -1,0 +1,281 @@
+package io.github.nierrecomp;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Process;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+public class GameMenu extends Activity {
+    interface Value {
+        String get();
+    }
+
+    interface Step {
+        void next();
+    }
+
+    static final String[] LIVE_KEYS = {"NX_TOUCH_SHOW", "NX_TOUCH_HIDE", "NX_TOUCH_SIZE", "NX_TOUCH_OPACITY",
+            "NX_STICK_SENSITIVITY", "NX_CAMERA_SENSITIVITY", "NX_TOUCH_LAYOUT", "NX_TOUCH_MIRROR", "NX_SHADOWS",
+            "NX_DISABLE_BLOOM", "NX_SHOW_FPS"};
+
+    Map<String, String> config;
+    LinearLayout list;
+    final List<Runnable> refreshers = new ArrayList<>();
+
+    String t(String spanish, String english) { return Lang.t(spanish, english); }
+
+    File configFile() { return new File(Launcher.dataDir(), "config.txt"); }
+
+    int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        Sfx.INSTANCE.init();
+        GameActivity.apply("NX_MENU_OPEN", "1");
+        config = Launcher.readConfig(configFile());
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.argb(150, 0, 0, 0));
+        root.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) { finish(); }
+        });
+        int width = Math.min(dp(380), getResources().getDisplayMetrics().widthPixels * 55 / 100);
+        FrameLayout panel = new FrameLayout(this);
+        panel.setBackgroundColor(Yorha.PAPER);
+        panel.setClickable(true);
+        root.addView(panel, new FrameLayout.LayoutParams(width, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
+        ScrollView scroll = new ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
+        panel.addView(scroll, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(dp(18), dp(14), dp(18), dp(18));
+        scroll.addView(list);
+        build();
+        setContentView(root);
+    }
+
+    void build() {
+        list.removeAllViews();
+        refreshers.clear();
+        title(t("MENÚ", "MENU"));
+        button(t("Reanudar", "Resume"), new Runnable() {
+            @Override
+            public void run() { finish(); }
+        });
+
+        section(t("Controles táctiles", "Touch controls"));
+        choice(t("Controles en pantalla", "On-screen controls"), new Value() {
+            @Override
+            public String get() {
+                if ("0".equals(config.get("NX_TOUCH_SHOW"))) return t("Desactivados", "Off");
+                return "1".equals(config.get("NX_TOUCH_HIDE")) ? t("Ocultos", "Hidden") : t("Visibles", "Visible");
+            }
+        }, new Step() {
+            @Override
+            public void next() {
+                if ("0".equals(config.get("NX_TOUCH_SHOW"))) {
+                    set("NX_TOUCH_SHOW", "1");
+                    set("NX_TOUCH_HIDE", "0");
+                } else if ("1".equals(config.get("NX_TOUCH_HIDE"))) {
+                    set("NX_TOUCH_SHOW", "0");
+                    set("NX_TOUCH_HIDE", "0");
+                } else {
+                    set("NX_TOUCH_SHOW", "1");
+                    set("NX_TOUCH_HIDE", "1");
+                }
+            }
+        });
+        cycle(t("Tamaño de los botones", "Button size"), "NX_TOUCH_SIZE", "100", new String[] {"80", "100", "125"},
+                new String[] {t("Pequeño", "Small"), t("Normal", "Normal"), t("Grande", "Large")});
+        cycle(t("Opacidad de los botones", "Button opacity"), "NX_TOUCH_OPACITY", "85", new String[] {"50", "85", "100"},
+                new String[] {t("Baja", "Low"), t("Normal", "Normal"), t("Alta", "High")});
+        cycle(t("Sensibilidad de la palanca", "Stick sensitivity"), "NX_STICK_SENSITIVITY", "100",
+                new String[] {"50", "75", "100", "125", "150", "200"},
+                new String[] {"50%", "75%", "100%", "125%", "150%", "200%"});
+        cycle(t("Sensibilidad de la cámara", "Camera sensitivity"), "NX_CAMERA_SENSITIVITY", "100",
+                new String[] {"50", "75", "100", "125", "150", "200", "250"},
+                new String[] {"50%", "75%", "100%", "125%", "150%", "200%", "250%"});
+        button(t("Editar controles", "Edit controls"), new Runnable() {
+            @Override
+            public void run() { startActivity(new Intent(GameMenu.this, ControlsEditor.class)); }
+        });
+
+        section(t("Gráficos", "Graphics"));
+        cycle(t("Sombras", "Shadows"), "NX_SHADOWS", "1", new String[] {"0", "1"},
+                new String[] {t("Desactivadas", "Off"), t("Activadas", "On")});
+        cycle(t("Bloom", "Bloom"), "NX_DISABLE_BLOOM", "0", new String[] {"1", "0"},
+                new String[] {t("Desactivado", "Off"), t("Activado", "On")});
+        cycle(t("Contador de FPS", "FPS counter"), "NX_SHOW_FPS", "0", new String[] {"0", "1"},
+                new String[] {t("Desactivado", "Off"), t("Activado", "On")});
+        note(t("La resolución y los fotogramas por segundo se cambian en el menú de inicio.",
+                "Resolution and frame rate are changed in the launcher."));
+
+        section(t("Juego", "Game"));
+        button(t("Salir del juego", "Quit game"), new Runnable() {
+            @Override
+            public void run() {
+                finishAffinity();
+                new Handler().postDelayed(new Runnable() {
+                    @Override
+                    public void run() { Process.killProcess(Process.myPid()); }
+                }, 250);
+            }
+        });
+    }
+
+    void set(String key, String value) {
+        config.put(key, value);
+        GameActivity.apply(key, value);
+        Launcher.writeConfig(configFile(), config);
+        for (Runnable r : refreshers) r.run();
+    }
+
+    TextView label(String s, float sp, int color, boolean bold) {
+        TextView v = new TextView(this);
+        v.setText(s);
+        v.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        v.setTextColor(color);
+        v.setTypeface(bold ? Yorha.FONT_BOLD : Yorha.FONT);
+        return v;
+    }
+
+    void title(String s) {
+        TextView v = label(s, 22, Yorha.INK_DEEP, true);
+        v.setLetterSpacing(0.12f);
+        v.setPadding(0, 0, 0, dp(10));
+        list.addView(v);
+    }
+
+    void section(String s) {
+        TextView v = label(s.toUpperCase(), 12, Yorha.INK_SOFT, true);
+        v.setLetterSpacing(0.1f);
+        v.setPadding(0, dp(16), 0, dp(4));
+        list.addView(v);
+        View line = new View(this);
+        line.setBackgroundColor(Yorha.LINE);
+        list.addView(line, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
+    }
+
+    void note(String s) {
+        TextView v = label(s, 11.5f, Yorha.INK_SOFT, false);
+        v.setPadding(0, dp(8), 0, 0);
+        list.addView(v);
+    }
+
+    LinearLayout row() {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(dp(8), dp(11), dp(8), dp(11));
+        r.setBackground(Yorha.INSTANCE.pressBackground());
+        r.setClickable(true);
+        list.addView(r, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        return r;
+    }
+
+    void button(String s, final Runnable run) {
+        LinearLayout r = row();
+        final TextView v = label(s, 15, Yorha.INK_DEEP, true);
+        v.setDuplicateParentStateEnabled(true);
+        v.setTextColor(Yorha.INSTANCE.flipOnPress(Yorha.INK_DEEP));
+        r.addView(v);
+        r.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View x) {
+                Sfx.INSTANCE.ok();
+                run.run();
+            }
+        });
+    }
+
+    void choice(String name, final Value value, final Step step) {
+        LinearLayout r = row();
+        TextView a = label(name, 14.5f, Yorha.INK_DEEP, false);
+        a.setDuplicateParentStateEnabled(true);
+        a.setTextColor(Yorha.INSTANCE.flipOnPress(Yorha.INK_DEEP));
+        r.addView(a, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        final TextView b = label("", 14, Yorha.INK, true);
+        b.setDuplicateParentStateEnabled(true);
+        b.setTextColor(Yorha.INSTANCE.flipOnPress(Yorha.INK));
+        r.addView(b);
+        final Runnable refresh = new Runnable() {
+            @Override
+            public void run() { b.setText("‹ " + value.get() + " ›"); }
+        };
+        refresh.run();
+        refreshers.add(refresh);
+        r.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View x) {
+                Sfx.INSTANCE.select();
+                step.next();
+            }
+        });
+    }
+
+    void cycle(String name, final String key, final String fallback, final String[] values, final String[] labels) {
+        choice(name, new Value() {
+            @Override
+            public String get() {
+                String cur = config.containsKey(key) ? config.get(key) : fallback;
+                for (int k = 0; k < values.length; k++) if (values[k].equals(cur)) return labels[k];
+                return labels[0];
+            }
+        }, new Step() {
+            @Override
+            public void next() {
+                String cur = config.containsKey(key) ? config.get(key) : fallback;
+                int at = 0;
+                for (int k = 0; k < values.length; k++) if (values[k].equals(cur)) at = k;
+                set(key, values[(at + 1) % values.length]);
+            }
+        });
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        config = Launcher.readConfig(configFile());
+        for (String k : LIVE_KEYS) {
+            String v = config.get(k);
+            if (v != null) GameActivity.apply(k, v);
+        }
+        for (Runnable r : refreshers) r.run();
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean focus) {
+        super.onWindowFocusChanged(focus);
+        if (focus)
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        GameActivity.apply("NX_MENU_OPEN", "0");
+    }
+}

@@ -147,6 +147,12 @@ bool upload_region(VkCommandBuffer cb, const Texture& t, GpuImage& img, uint32_t
                    const int32_t region[6], const uint8_t* src);
 // A single level and layer of an image, for rendering to.
 void sampled_ready_log();
+void diag_texture_upload(const Texture& t, const GpuImage& img, uint64_t bytes, bool again, uint64_t lo, uint64_t hi);
+void diag_no_image(uint64_t texture);
+void diag_shadow_sampler(const SamplerInfo& s, bool compare, uint32_t vk_op);
+void diag_shadow_draw(const Targets& t);
+void diag_depth_sample(const Texture& t, const GpuImage& img);
+void diag_log(uint64_t frames);
 void check_linear_content(Texture& t);  // nvn_sampler.cpp
 void film_trace(const Texture& t, const char* what, uint64_t a = 0, uint64_t b = 0);  // NX_TRACE_VIDEO (nvn_sampler.cpp)
 VkImageView attachment_view(GpuImage& img, uint32_t level, uint32_t layer, VkFormat format = VK_FORMAT_UNDEFINED);

@@ -21,6 +21,7 @@
 #include "touch_layout.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -29,6 +30,8 @@
 #include <vector>
 
 #include <nx/game.h>
+
+#include "live_settings.h"
 
 namespace nx::plat {
 
@@ -97,9 +100,8 @@ const Layout* layout() {
 
 // NX_TOUCH_LAYOUT=A:x,y,r;B:...: the launcher's place for `name` (x, y across the screen, r a fraction of its height).
 bool layout_entry(const char* name, float& x, float& y, float& r) {
-    const char* e = std::getenv("NX_TOUCH_LAYOUT");
-    if (!e) return false;
-    const std::string all = e;
+    const std::string all = live_env("NX_TOUCH_LAYOUT");
+    if (all.empty()) return false;
     const size_t len = std::strlen(name);
     size_t pos = 0;
     while (pos < all.size()) {
@@ -119,66 +121,58 @@ bool layout_entry(const char* name, float& x, float& y, float& r) {
 }
 
 int env_int(const char* name, int fallback) {
-    const char* e = std::getenv(name);
-    return e && *e ? std::atoi(e) : fallback;
+    const std::string e = live_env(name);
+    return !e.empty() ? std::atoi(e.c_str()) : fallback;
 }
 
 // The layout as the launcher set it (config.txt, which becomes the environment): NX_TOUCH_LAYOUT replaces the positions
 // and radii of the named buttons, NX_TOUCH_SIZE (50..160, percent) scales every radius. Read once.
 const std::vector<TouchButton>& buttons() {
-    static const std::vector<TouchButton> v = [] {
-        std::vector<TouchButton> out;
-        const Layout* l = layout();
-        if (!l) return out;
-        for (size_t k = 0; k < l->count; k++) {
-            out.push_back(l->buttons[k].b);
-            layout_entry(l->buttons[k].name, out[k].x, out[k].y, out[k].r);
+    static std::atomic<const std::vector<TouchButton>*> current{nullptr};
+    static std::atomic<uint32_t> built{0};
+    const uint32_t version = live_version();
+    if (!current.load(std::memory_order_acquire) || built.load(std::memory_order_acquire) != version) {
+        auto* out = new std::vector<TouchButton>();
+        if (const Layout* l = layout()) {
+            for (size_t k = 0; k < l->count; k++) {
+                out->push_back(l->buttons[k].b);
+                layout_entry(l->buttons[k].name, (*out)[k].x, (*out)[k].y, (*out)[k].r);
+            }
+            float scale = float(std::clamp(env_int("NX_TOUCH_SIZE", 100), 50, 160)) / 100.0f;
+            for (auto& b : *out) b.r *= scale;
         }
-        float scale = float(std::clamp(env_int("NX_TOUCH_SIZE", 100), 50, 160)) / 100.0f;
-        for (auto& b : out) b.r *= scale;
-        return out;
-    }();
-    return v;
+        current.store(out, std::memory_order_release);
+        built.store(version, std::memory_order_release);
+    }
+    return *current.load(std::memory_order_acquire);
 }
 
 }  // namespace
 
 // NX_TOUCH_SHOW=0 (launcher: On-screen buttons off): nothing is drawn and touches are ignored.
 bool touch_enabled() {
-    static const bool on = [] {
-        const char* e = std::getenv("NX_TOUCH_SHOW");
-        return !(e && e[0] == '0');
-    }();
-    return on;
+    const std::string e = live_env("NX_TOUCH_SHOW");
+    return !(!e.empty() && e[0] == '0');
 }
 
 // NX_TOUCH_HIDE=1: on-screen controls are invisible (not drawn), but touch inputs continue to register.
 bool touch_hidden() {
-    static const bool h = [] {
-        const char* e_hide = std::getenv("NX_TOUCH_HIDE");
-        if (e_hide && e_hide[0] == '1') return true;
-        const char* e_show = std::getenv("NX_TOUCH_SHOW");
-        if (e_show && (e_show[0] == '2' || std::strcmp(e_show, "hide") == 0 || std::strcmp(e_show, "hidden") == 0)) return true;
-        const char* e_op = std::getenv("NX_TOUCH_OPACITY");
-        if (e_op && std::strcmp(e_op, "0") == 0) return true;
-        return false;
-    }();
-    return h;
+    const std::string e_hide = live_env("NX_TOUCH_HIDE");
+    if (!e_hide.empty() && e_hide[0] == '1') return true;
+    const std::string e_show = live_env("NX_TOUCH_SHOW");
+    if (!e_show.empty() && (e_show[0] == '2' || e_show == "hide" || e_show == "hidden")) return true;
+    return live_env("NX_TOUCH_OPACITY") == "0";
 }
 
 // NX_TOUCH_MIRROR=1 (left-handed): the stick takes the right half of the screen instead of the left.
 bool touch_mirrored() {
-    static const bool on = [] {
-        const char* e = std::getenv("NX_TOUCH_MIRROR");
-        return e && e[0] == '1';
-    }();
-    return on;
+    const std::string e = live_env("NX_TOUCH_MIRROR");
+    return !e.empty() && e[0] == '1';
 }
 
 // NX_TOUCH_OPACITY (10..100, default 85): the drawn buttons' brightness relative to the original look.
 float touch_opacity_scale() {
-    static const float s = float(std::clamp(env_int("NX_TOUCH_OPACITY", 85), 10, 100)) / 85.0f;
-    return s;
+    return float(std::clamp(env_int("NX_TOUCH_OPACITY", 85), 10, 100)) / 85.0f;
 }
 
 const TouchButton* touch_buttons(size_t& count) {
@@ -193,13 +187,10 @@ void touch_stick_rest(float& x, float& y, float& r) {
     struct Rest {
         float x, y, r;
     };
-    static const Rest rest = [] {
-        const Layout* l = layout();
-        Rest v{l ? l->stick_x : 0.15f, l ? l->stick_y : 0.72f, kStickRing};
-        if (touch_mirrored()) v.x = 1 - v.x;
-        layout_entry("STICK", v.x, v.y, v.r);
-        return v;
-    }();
+    const Layout* l = layout();
+    Rest rest{l ? l->stick_x : 0.15f, l ? l->stick_y : 0.72f, kStickRing};
+    if (touch_mirrored()) rest.x = 1 - rest.x;
+    layout_entry("STICK", rest.x, rest.y, rest.r);
     x = rest.x, y = rest.y, r = rest.r;
 }
 

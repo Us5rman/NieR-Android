@@ -226,6 +226,7 @@ struct FrameTimes {
     uint64_t encode_ns = 0, fence_ns = 0;
 };
 FrameTimes& frame_times();
+void diag_log(uint64_t frames);  // nvn_diag.cpp
 void frame_log(uint64_t frames);  // the mode's counters, with the timing log
 void free_retired_images(uint64_t completed);
 // A GPU-written image of a destroyed texture with the same memory and shape (nvn_frames.cpp), or null.

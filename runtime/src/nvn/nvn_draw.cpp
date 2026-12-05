@@ -16,6 +16,7 @@
 #include "nvn_draw_state.h"
 #include "nvn_ultrawide.h"
 #include "platform.h"
+#include "live_settings.h"
 
 namespace nx::nvn {
 
@@ -404,12 +405,8 @@ void vertex_read_barrier(VkCommandBuffer cb, const ShaderInfo* vs) {
 // 512 or more (P5R: 2048 and 1024, D32). Their clears stay: the maps say "lit" everywhere. NieR's 2048x2048 map also
 // writes one colour target of its size (format 0xfa): a single 2D colour target as large as the square depth counts
 // too (not a cube face: the environment maps are drawn into those).
-bool shadow_draw_skipped(const Targets& t) {
-    static const bool off = [] {
-        const char* e = std::getenv("NX_SHADOWS");
-        return e && e[0] == '0';
-    }();
-    if (!off || !t.depth) return false;
+bool shadow_like(const Targets& t) {
+    if (!t.depth) return false;
     const GpuImage* d = image_of(t.depth);
     if (!d || d->width != d->height || d->width < 512 || (d->aspect & VK_IMAGE_ASPECT_STENCIL_BIT)) return false;
     if (depth_only(t)) return true;
@@ -421,12 +418,26 @@ bool shadow_draw_skipped(const Targets& t) {
            c->view_type == VK_IMAGE_VIEW_TYPE_2D;
 }
 
+bool shadow_draw_skipped(const Targets& t) {
+    static uint32_t seen = 0;
+    static bool off = false;
+    if (const uint32_t v = plat::live_version(); v != seen) {
+        const std::string e = plat::live_env("NX_SHADOWS");
+        off = !e.empty() && e[0] == '0';
+        seen = v;
+    }
+    return off && shadow_like(t);
+}
+
 // NX_DISABLE_BLOOM=1 (the launcher's "Post-procesado: desactivado"): no draws into bloom/blur mip chains.
 bool bloom_draw_skipped(const Targets& t) {
-    static const bool off = [] {
-        const char* e = std::getenv("NX_DISABLE_BLOOM");
-        return e && (e[0] == '1' || std::strcmp(e, "true") == 0);
-    }();
+    static uint32_t seen = 0;
+    static bool off = false;
+    if (const uint32_t v = plat::live_version(); v != seen) {
+        const std::string e = plat::live_env("NX_DISABLE_BLOOM");
+        off = !e.empty() && (e[0] == '1' || e == "true");
+        seen = v;
+    }
     if (!off) return false;
     if (t.color_count > 0 && t.views.level[0] > 0) return true;
     return false;
@@ -575,6 +586,7 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
     g_stats.total++;
     if (g_state.rasterizer_discard || !g_state.render_enable) return false;  // nothing reaches the targets
     if (shadow_draw_skipped(t)) return false;
+    if (plat::kDiagnostics && shadow_like(t)) diag_shadow_draw(t);
     if (bloom_draw_skipped(t)) return false;
     static thread_local std::vector<const ShaderInfo*> combined;
     const auto* shaders = bound_graphics_shaders(combined);

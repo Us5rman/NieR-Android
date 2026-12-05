@@ -46,6 +46,7 @@
 #include <nx/runtime.h>
 
 #include "kernel.h"
+#include "live_settings.h"
 #include "platform.h"
 #include "platform_android.h"
 #if NX_NCE
@@ -321,7 +322,7 @@ uint64_t window_generation() { return g_window_gen; }
 
 ANativeWindow* android_window() { return g_window.load(); }  // platform_android.h
 
-bool window_minimized() { return !g_visible || !g_window; }
+bool window_minimized() { return !g_visible || !g_window || live_env("NX_MENU_OPEN") == "1"; }
 
 void screen_size(uint32_t& w, uint32_t& h) {
     ANativeWindow* win = static_cast<ANativeWindow*>(create_window());

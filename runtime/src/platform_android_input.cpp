@@ -1,4 +1,7 @@
 #include <cstdlib>
+#include <string>
+
+#include "live_settings.h"
 // Android host (NativeActivity): memory (mmap at fixed addresses), pthreads, the app's window (ANativeWindow),
 // game controllers + touch, AAudio, the Vulkan loader and android surface, a signal crash handler and
 // android_main. Game data lives in the app's external files dir (see docs/ANDROID.md):
@@ -91,25 +94,19 @@ bool gamepad_swap_abxy() {
 }
 
 float stick_sens() {
-    static const float s = [] {
-        const char* e = std::getenv("NX_STICK_SENSITIVITY");
-        int v = e ? std::atoi(e) : 100;
-        if (v < 25) v = 25;
-        if (v > 300) v = 300;
-        return float(v) / 100.0f;
-    }();
-    return s;
+    const std::string e = live_env("NX_STICK_SENSITIVITY");
+    int v = !e.empty() ? std::atoi(e.c_str()) : 100;
+    if (v < 25) v = 25;
+    if (v > 300) v = 300;
+    return float(v) / 100.0f;
 }
 
 float camera_sens() {
-    static const float s = [] {
-        const char* e = std::getenv("NX_CAMERA_SENSITIVITY");
-        int v = e ? std::atoi(e) : 100;
-        if (v < 25) v = 25;
-        if (v > 300) v = 300;
-        return float(v) / 100.0f;
-    }();
-    return s;
+    const std::string e = live_env("NX_CAMERA_SENSITIVITY");
+    int v = !e.empty() ? std::atoi(e.c_str()) : 100;
+    if (v < 25) v = 25;
+    if (v > 300) v = 300;
+    return float(v) / 100.0f;
 }
 
 uint64_t key_to_button(int32_t k) {
@@ -162,7 +159,6 @@ uint64_t key_to_button(int32_t k) {
         case AKEYCODE_DPAD_UP: return kUp;
         case AKEYCODE_DPAD_RIGHT: return kRight;
         case AKEYCODE_DPAD_DOWN: return kDown;
-        case AKEYCODE_BACK: return kMinus;
         // A keyboard: Enter / Space confirm (A), Escape goes back (B). (Some tablets keep BUTTON_B for their stylus.)
         case AKEYCODE_ENTER: case AKEYCODE_NUMPAD_ENTER: case AKEYCODE_SPACE: case AKEYCODE_DPAD_CENTER: return kA;
         case AKEYCODE_ESCAPE: return kB;
@@ -185,7 +181,9 @@ int32_t on_input(android_app*, AInputEvent* e) {
     int32_t type = AInputEvent_getType(e);
     int32_t src = AInputEvent_getSource(e);
     if (type == AINPUT_EVENT_TYPE_KEY) {
-        uint64_t b = key_to_button(AKeyEvent_getKeyCode(e));
+        const int32_t code = AKeyEvent_getKeyCode(e);
+        uint64_t b = code == AKEYCODE_BACK && (src & AINPUT_SOURCE_GAMEPAD) == AINPUT_SOURCE_GAMEPAD ? kMinus
+                                                                                                    : key_to_button(code);
         if (!b) return 0;
         g_gamepad = true;
         if (AKeyEvent_getAction(e) == AKEY_EVENT_ACTION_DOWN)
