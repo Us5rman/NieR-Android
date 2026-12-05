@@ -1,0 +1,281 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  NDK: 28.2.13676358
+  BUILD_TOOLS: 35.0.0
+  PLATFORM: android-35
+  VULKAN_HEADERS: 1.4.357
+  RYUBING: a82350bb77
+  OPUS: 1.5.2
+  KOTLIN: 2.1.0
+  KEY_ALIAS: nier
+  KEY_PASS: nier-android
+  CCACHE_MAXSIZE: 800M
+  CCACHE_COMPRESS: "1"
+
+jobs:
+  translator:
+    name: Translator
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Restore translator
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: private/build/spirv_harness_android_nier/libspirvharness.so
+          key: translator-${{ env.NDK }}-${{ env.RYUBING }}-${{ hashFiles('tools/maxwell/**') }}
+
+      - name: Setup .NET
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+          cache: true
+          cache-dependency-path: tools/maxwell/**/*.csproj
+
+      - name: Restore Ryubing
+        if: steps.cache.outputs.cache-hit != 'true'
+        id: ryubing
+        uses: actions/cache@v4
+        with:
+          path: private/third_party/ryubing
+          key: ryubing-${{ env.RYUBING }}
+
+      - name: Fetch Ryubing
+        if: steps.cache.outputs.cache-hit != 'true' && steps.ryubing.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p private/third_party/ryubing
+          curl -fsSL https://codeberg.org/Software_arch/Ryubing/archive/${RYUBING}.tar.gz \
+            | tar -xz -C private/third_party/ryubing --strip-components=1
+
+      - name: Install NDK
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          [ -d "$ANDROID_HOME/ndk/$NDK" ] || printf 'y\n%.0s' {1..30} | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;${NDK}" > /dev/null
+
+      - name: Build translator
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          export PATH="$ANDROID_HOME/ndk/$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+          OUT=private/build/spirv_harness_android_nier
+          dotnet publish tools/maxwell/spirv_harness/SpirvHarness.csproj -c Release -r linux-bionic-arm64 \
+            -p:NxBuildDir=spirv_harness_android_nier -p:PublishAot=true -p:NativeLib=Shared -p:OutputType=Library \
+            -p:DisableUnsupportedError=true -p:PublishAotUsingRuntimePack=true \
+            -p:CppCompilerAndLinker=aarch64-linux-android29-clang -p:ObjCopyName=llvm-objcopy \
+            -p:StripSymbols=true -o "$OUT/publish"
+          cp "$OUT/publish/spirv_harness.so" "$OUT/libspirvharness.so"
+
+      - name: Upload translator
+        uses: actions/upload-artifact@v4
+        with:
+          name: lib-translator
+          path: private/build/spirv_harness_android_nier/libspirvharness.so
+          retention-days: 1
+          if-no-files-found: error
+
+  native:
+    name: Native
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install NDK
+        run: |
+          [ -d "$ANDROID_HOME/ndk/$NDK" ] || printf 'y\n%.0s' {1..30} | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;${NDK}" > /dev/null
+
+      - name: Restore dependencies
+        id: deps
+        uses: actions/cache@v4
+        with:
+          path: |
+            private/third_party/vk-android
+            private/third_party/opus-${{ env.OPUS }}
+          key: deps-${{ env.VULKAN_HEADERS }}-${{ env.OPUS }}
+
+      - name: Fetch dependencies
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p private/third_party/vk-android
+          curl -fsSL https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/v${VULKAN_HEADERS}.tar.gz | tar -xz -C /tmp
+          cp -r /tmp/Vulkan-Headers-${VULKAN_HEADERS}/include private/third_party/vk-android/Include
+          curl -fsSL https://github.com/xiph/opus/releases/download/v${OPUS}/opus-${OPUS}.tar.gz | tar -xz -C private/third_party
+
+      - name: Install ccache
+        run: command -v ccache >/dev/null || sudo apt-get install -y -qq --no-install-recommends ccache
+
+      - name: Restore ccache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ccache
+          key: ccache-${{ env.NDK }}-${{ github.sha }}
+          restore-keys: ccache-${{ env.NDK }}-
+
+      - name: Configure
+        env:
+          VULKAN_SDK: ${{ github.workspace }}/private/third_party/vk-android
+        run: |
+          ccache -z
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/$NDK/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 -DANDROID_STL=c++_static \
+            -DNX_GAME=nier -DNX_NCE=ON -DNX_RELEASE=ON \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      - name: Compile
+        run: |
+          cmake --build build --target nier nierimport
+          ccache -s | head -n 8
+
+      - name: Strip
+        run: |
+          STRIP="$ANDROID_HOME/ndk/$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+          mkdir -p lib
+          for f in build/libnier.so build/libnierimport.so; do
+            "$STRIP" --strip-unneeded -o "lib/$(basename "$f")" "$f"
+          done
+          for h in libhook_impl.so libmain_hook.so libfile_redirect_hook.so libgsl_alloc_hook.so; do
+            "$STRIP" --strip-unneeded -o "lib/$h" "build/adrenotools/src/hook/$h"
+          done
+
+      - name: Upload native
+        uses: actions/upload-artifact@v4
+        with:
+          name: lib-native
+          path: lib/*.so
+          retention-days: 1
+          if-no-files-found: error
+
+  apk:
+    name: APK
+    needs: [translator, native]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install SDK
+        run: |
+          [ -d "$ANDROID_HOME/build-tools/$BUILD_TOOLS" ] && [ -d "$ANDROID_HOME/platforms/$PLATFORM" ] || \
+            printf 'y\n%.0s' {1..30} | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "build-tools;${BUILD_TOOLS}" "platforms;${PLATFORM}" > /dev/null
+          echo "JAR=$ANDROID_HOME/platforms/$PLATFORM/android.jar" >> "$GITHUB_ENV"
+          echo "BT=$ANDROID_HOME/build-tools/$BUILD_TOOLS" >> "$GITHUB_ENV"
+
+      - name: Restore dex
+        id: dex
+        uses: actions/cache@v4
+        with:
+          path: build/dex
+          key: dex-${{ env.KOTLIN }}-${{ env.PLATFORM }}-${{ hashFiles('games/nier/kotlin/**', 'games/nier/java/**') }}
+
+      - name: Restore Kotlin
+        if: steps.dex.outputs.cache-hit != 'true'
+        id: kotlin
+        uses: actions/cache@v4
+        with:
+          path: ~/kotlinc
+          key: kotlin-${{ env.KOTLIN }}
+
+      - name: Fetch Kotlin
+        if: steps.dex.outputs.cache-hit != 'true' && steps.kotlin.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL -o /tmp/kotlin.zip https://github.com/JetBrains/kotlin/releases/download/v${KOTLIN}/kotlin-compiler-${KOTLIN}.zip
+          unzip -q /tmp/kotlin.zip -d /tmp/kotlin
+          mv /tmp/kotlin/kotlinc ~/kotlinc
+
+      - name: Compile Kotlin
+        if: steps.dex.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p build/kclasses
+          ~/kotlinc/bin/kotlinc -jvm-target 1.8 -no-reflect -nowarn -cp "$JAR" -d build/kclasses \
+            $(find games/nier/kotlin games/nier/java -name '*.kt' -o -name '*.java')
+
+      - name: Compile Java
+        if: steps.dex.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p build/classes
+          javac -encoding UTF-8 -source 8 -target 8 -Xlint:-options -bootclasspath "$JAR" \
+            -cp "$JAR:build/kclasses:$HOME/kotlinc/lib/kotlin-stdlib.jar" -d build/classes \
+            $(find games/nier/java -name '*.java')
+
+      - name: Dex
+        if: steps.dex.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p build/dex
+          "$BT/d8" --release --min-api 29 --lib "$JAR" --output build/dex \
+            $(find build/classes build/kclasses -name '*.class') "$HOME/kotlinc/lib/kotlin-stdlib.jar"
+
+      - name: Download libraries
+        uses: actions/download-artifact@v4
+        with:
+          pattern: lib-*
+          merge-multiple: true
+          path: build/apk/lib/arm64-v8a
+
+      - name: Version
+        run: |
+          echo "VERSION_CODE=$(date +%s)" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=1.$(date +%y.%m%d.%H%M)" >> "$GITHUB_ENV"
+
+      - name: Resources
+        run: |
+          sed 's/<application/<application android:icon="@mipmap\/ic_launcher"/' games/nier/AndroidManifest.xml > build/AndroidManifest.xml
+          "$BT/aapt2" compile --dir android/res -o build/res.zip
+          "$BT/aapt2" compile --dir games/nier/icon/res -o build/icon.zip
+          "$BT/aapt2" link -o build/base.apk -I "$JAR" --manifest build/AndroidManifest.xml \
+            --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" build/res.zip build/icon.zip
+
+      - name: Package
+        run: |
+          (cd build/apk && zip -q -r -9 ../base.apk lib)
+          zip -q -j build/base.apk build/dex/classes.dex
+          "$BT/zipalign" -f -p 4 build/base.apk build/aligned.apk
+
+      - name: Sign
+        run: |
+          mkdir -p out
+          "$BT/apksigner" sign --ks signing/nier.jks --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass "pass:$KEY_PASS" --key-pass "pass:$KEY_PASS" \
+            --out out/NieR-Android.apk build/aligned.apk
+          "$BT/apksigner" verify out/NieR-Android.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: NieR-Android
+          path: out/NieR-Android.apk
+          if-no-files-found: error
+
+      - name: Publish release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --cleanup-tag --yes || true
+          gh release create latest out/NieR-Android.apk --target "${{ github.sha }}" \
+            --title "NieR-Android $VERSION_NAME" --notes "" --latest
