@@ -561,6 +561,28 @@ Upload upload_alloc(uint64_t size, uint64_t align) {
     return {g_upload, at, g_upload_ptr + at};
 }
 
+namespace {
+std::atomic<uint64_t> g_ring_calls[kRingSites], g_ring_bytes[kRingSites];
+}
+
+Upload upload_alloc_at(RingSite site, uint64_t size, uint64_t align) {
+    g_ring_calls[site].fetch_add(1, std::memory_order_relaxed);
+    g_ring_bytes[site].fetch_add(size, std::memory_order_relaxed);
+    return upload_alloc(size, align);
+}
+
+void ring_sites_log(uint64_t frames) {
+    static const char* const kNames[kRingSites] = {"dedup/cache", "texture readback", "frames", "occlusion", "overlay",
+                                                   "scratch uniforms", "zero", "staging", "written copy",
+                                                   "written read", "vertex tail", "index"};
+    for (uint32_t s = 0; s < kRingSites; s++) {
+        const uint64_t calls = g_ring_calls[s].exchange(0), bytes = g_ring_bytes[s].exchange(0);
+        if (calls && frames)
+            log("nvn/vk: ring allocations %s: %.1f MB per frame, %.0f calls per frame", kNames[s],
+                double(bytes) / 1e6 / double(frames), double(calls) / double(frames));
+    }
+}
+
 Upload upload(const void* data, uint64_t size, uint64_t align) {
     Upload u = upload_alloc(size, align);
     if (data && size) nx::nvn::upload_copy(u.ptr, data, size);
@@ -702,6 +724,7 @@ void impact_log(uint64_t frames, uint64_t wall_ns, const Timing& t) {
         double(bloom_skipped) / f, bloom.c_str());
     if (!rows.empty())
         log("nvn/vk: impact heaviest: %s, %.1f%% of the frame", kNames[rows[0].cat], pct(ms(rows[0].ns)));
+    ring_sites_log(frames);
 }
 
 void log_timing(uint64_t frames) {

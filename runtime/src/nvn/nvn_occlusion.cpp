@@ -76,7 +76,7 @@ void copy_results(VkCommandBuffer cb) {
     const uint32_t n = g_used - g_copied;
     if (!n) return;
     draw_end_rendering(cb, 5);
-    Upload u = upload_alloc(4ull * n, 4);
+    Upload u = upload_alloc_at(kRingOcclusion, 4ull * n, 4);
     p_vkCmdCopyQueryPoolResults(cb, g_pool, g_copied, n, u.buffer, u.offset, 4, VK_QUERY_RESULT_WAIT_BIT);
     VkMemoryBarrier mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
     mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;

@@ -95,7 +95,7 @@ std::vector<It> overlapping(const uint8_t* p, uint64_t size) {
 
 // `bytes` of upload memory whose byte `anchor` is kAlign aligned (so it can start a binding).
 Upload alloc_anchored(uint64_t bytes, uint64_t anchor) {
-    Upload u = upload_alloc(bytes + kAlign, kAlign);
+    Upload u = upload_alloc_at(kRingWrittenCopy, bytes + kAlign, kAlign);
     uint64_t shift = (kAlign - anchor % kAlign) % kAlign;
     u.offset += shift, u.ptr += shift;
     return u;
@@ -334,7 +334,7 @@ bool written_read(VkCommandBuffer cb, const uint8_t* p, uint64_t size, uint64_t 
     // Partly written, or not bindable in place: a copy of its own, the written parts copied in on the GPU. This is
     // what the range holds at this point of the submit (later dispatches do not change it).
     draw_end_rendering(cb, 2);
-    out = upload_alloc(std::max(padded, size), std::max<uint64_t>(align, 16));
+    out = upload_alloc_at(kRingWrittenRead, std::max(padded, size), std::max<uint64_t>(align, 16));
     // Only the bytes no region covers come from the guest: deferred write-backs over the rest need not land first
     // (their region copies replace them below). NieR's particle buffers: a wait for the last frame's GPU on every
     // composed read, ~29 ms a frame on the Adreno 610 in flight (PROGRESO 28).
@@ -592,7 +592,7 @@ bool draw_inputs(VkCommandBuffer cb, const ShaderInfo* vs, bool indexed, const C
             if (u.offset >= from) {
                 u.offset -= from, u.ptr -= from;
             } else {  // too near the ring's start to bind at offset - from: a copy of [0, end) with only the fetched part
-                u = upload_alloc((end + 15) & ~15ull, 16);
+                u = upload_alloc_at(kRingVertexTail, (end + 15) & ~15ull, 16);
                 frame_guest_read(p + from, end - from, kReadVertex);
                 std::memcpy(u.ptr + from, p + from, end - from);
             }
@@ -612,7 +612,7 @@ bool draw_inputs(VkCommandBuffer cb, const ShaderInfo* vs, bool indexed, const C
         // frame's GPU time), so they are widened here, from guest memory (a dispatch writing them is only logged).
         static int logs = 0;
         if (written_overlaps(p, count) && logs++ < 16) log("nvn: 8-bit indices written by a dispatch: stale");
-        in.index = upload_alloc(uint64_t(count) * 2, 16);
+        in.index = upload_alloc_at(kRingIndex, uint64_t(count) * 2, 16);
         auto* d = reinterpret_cast<uint16_t*>(in.index.ptr);
         for (uint32_t k = 0; k < count; k++) d[k] = p[k];
         in.index_type = VK_INDEX_TYPE_UINT16;

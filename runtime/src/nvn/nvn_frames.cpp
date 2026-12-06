@@ -970,7 +970,7 @@ Upload staging_alloc(uint64_t size) {
     bi.size = size;
     bi.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
     VkBuffer buffer = VK_NULL_HANDLE;
-    if (p_vkCreateBuffer(d, &bi, nullptr, &buffer) != VK_SUCCESS) return upload_alloc(size, 16);
+    if (p_vkCreateBuffer(d, &bi, nullptr, &buffer) != VK_SUCCESS) return upload_alloc_at(kRingFrames, size, 16);
     VkMemoryRequirements req{};
     p_vkGetBufferMemoryRequirements(d, buffer, &req);
     VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
@@ -983,7 +983,7 @@ Upload staging_alloc(uint64_t size) {
         p_vkMapMemory(d, memory, 0, VK_WHOLE_SIZE, 0, &p) != VK_SUCCESS) {
         p_vkDestroyBuffer(d, buffer, nullptr);
         if (memory) p_vkFreeMemory(d, memory, nullptr);
-        return upload_alloc(size, 16);
+        return upload_alloc_at(kRingFrames, size, 16);
     }
     std::lock_guard lk(g_grave_lock);
     g_staging.push_back({g_submitted + 1, buffer, memory, static_cast<uint8_t*>(p), size, false});

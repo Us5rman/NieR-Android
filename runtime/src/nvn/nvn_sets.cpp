@@ -282,7 +282,7 @@ VkDescriptorBufferInfo buffer_of(VkCommandBuffer cb, const void* bytes, uint64_t
     }
     impact::Scope scratch(impact::kHostScratch);
     scratch.copied(n);
-    Upload u = upload_alloc(n, 256);
+    Upload u = upload_alloc_at(kRingScratch, n, 256);
     std::memset(u.ptr, 0, n);
     if (bytes && size) std::memcpy(u.ptr, bytes, size);
     // Only what a compute shader may have written goes back. Host scratch data came here too and was "written back"
@@ -714,7 +714,7 @@ uint32_t gather_textures(const std::vector<const ShaderInfo*>& shaders) {
 Upload zero_stream() {
     static const uint8_t zeros[64] = {};
     if (!draw_slow(kSlowUploads)) return dedup_upload(zeros, sizeof zeros, sizeof zeros, 16);
-    Upload z = upload_alloc(64, 16);
+    Upload z = upload_alloc_at(kRingZero, 64, 16);
     std::memset(z.ptr, 0, 64);
     return z;
 }

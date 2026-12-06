@@ -333,10 +333,6 @@ class Launcher : Activity() {
                 listOf("Auto", "96 MB", "128 MB", "192 MB", "256 MB", "384 MB"), 0)
         opt("NX_BCN_LAYER", "BCn Layer", "BCn Layer", onOff,
                 listOf("Desactivado", "Activado"), listOf("Off", "On"))
-        opt("NX_REPLAY_THREADS", "Hilos de renderizado", "Render threads",
-                listOf("1", "2", "3", "4", "5", "6", "7", "8"),
-                listOf("1 (desactivado)", "2", "3", "4", "5", "6", "7", "8"),
-                listOf("1 (off)", "2", "3", "4", "5", "6", "7", "8"), 0)
         opt("NX_TOUCH_SHOW", "Controles táctiles", "On-screen controls", listOf("1", "0"),
                 listOf("Activados", "Desactivados"), listOf("On", "Off"))
         opt("NX_TOUCH_HIDE", "Ocultar controles en pantalla", "Hide on-screen controls", onOff,
@@ -515,7 +511,7 @@ class Launcher : Activity() {
                 for (k in listOf("RESOLUTION", "NX_STRETCH", "GRAPHICS", "NX_FPS_CAP", "NX_SHADOWS",
                         "NX_NIER_MIN_SCALE", "NX_DISABLE_BLOOM", "NX_SHOW_FPS")) optionRow(content, k)
                 if (option("NX_SHOW_FPS").pick == 1) for (k in statKeys) optionRow(content, k)
-                for (k in listOf("NX_UPLOAD_RING_MB", "NX_BCN_LAYER", "NX_REPLAY_THREADS")) optionRow(content, k)
+                for (k in listOf("NX_UPLOAD_RING_MB", "NX_BCN_LAYER")) optionRow(content, k)
             }
             "controls" -> pageControls()
             "data" -> pageData()

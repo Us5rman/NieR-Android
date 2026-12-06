@@ -1,10 +1,8 @@
 // The replay of recorded NVN command lists into a Vulkan command buffer (split from nvn_vk.cpp): render targets,
 // clears, calls into other lists, copies; draws and state go to nvn_draw.cpp.
-#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <thread>
 #include <unordered_map>
 
 #include "nvn_draw_state.h"
@@ -20,14 +18,6 @@ namespace {
 // of a handle in a submit is kept for the rest of it: a list re-recorded meanwhile on the game's recording thread
 // is not mixed into a submit already being replayed. NX_CALL_TABLE=0: every call looks up.
 std::unordered_map<uint64_t, std::shared_ptr<CmdList>> g_called;
-
-int replay_thread_count() {
-    const char* e = std::getenv("NX_REPLAY_THREADS");
-    const long wanted = e && e[0] ? std::strtol(e, nullptr, 10) : 1;
-    const long cores = std::max(1u, std::thread::hardware_concurrency());
-    const long usable = std::max(1l, std::min(8l, cores - 1));
-    return int(std::clamp(wanted, 1l, usable));
-}
 }  // namespace
 
 void submit_lists_reset() { g_called.clear(); }
@@ -46,13 +36,6 @@ std::shared_ptr<CmdList> submit_command_list(uint64_t handle) {
 }
 
 void replay_list(VkCommandBuffer cb, Targets& st, const CmdList& list, int depth) {
-    static const int threads = [] {
-        const int n = replay_thread_count();
-        log("nvn: replay threads: %d (NX_REPLAY_THREADS=%s, %u cores)", n, std::getenv("NX_REPLAY_THREADS") ? std::getenv("NX_REPLAY_THREADS") : "unset",
-            std::thread::hardware_concurrency());
-        return n;
-    }();
-    (void)threads;
     if (skin_lists_on()) skin_list_replayed(list, depth);
     for (const Cmd& c : list.cmds) {
         cb = frame_chunk(cb, replay::g_stats.done, pass_open());  // part of the submit queued early (PLAN.md R1)

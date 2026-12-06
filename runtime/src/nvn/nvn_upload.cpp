@@ -130,7 +130,7 @@ Upload texture_stage(uint64_t size) {
     g_stage_bytes += size;
     static const bool ring_only = std::getenv("NX_STAGING_RING") != nullptr;
     if (!ring_only && staging_candidate(size) && staging_wanted(size)) return staging_alloc(size);
-    return upload_alloc(size, 16);
+    return upload_alloc_at(kRingStaging, size, 16);
 }
 
 }  // namespace

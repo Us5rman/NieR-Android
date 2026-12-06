@@ -91,7 +91,7 @@ Upload dedup_upload(const uint8_t* p, uint64_t size, uint64_t padded, uint64_t a
                       : g_upload_kind == kUploadBlock ? impact::kBlockCopy
                                                       : impact::kOtherCopy);
     if (!p || !size) {
-        Upload u = upload_alloc(padded, align);
+        Upload u = upload_alloc_at(kRingDedup, padded, align);
         std::memset(u.ptr, 0, padded);
         return u;
     }
@@ -115,7 +115,7 @@ Upload dedup_upload(const uint8_t* p, uint64_t size, uint64_t padded, uint64_t a
         f = {p, g_generation, {size, padded, u}};
         return u;
     }
-    u = upload_alloc(padded, align);
+    u = upload_alloc_at(kRingDedup, padded, align);
     imp.copied(padded);
     nx::nvn::upload_copy(u.ptr, p, size);
     if (padded > size) std::memset(u.ptr + size, 0, padded - size);
