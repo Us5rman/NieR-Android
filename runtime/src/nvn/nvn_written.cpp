@@ -592,7 +592,13 @@ bool draw_inputs(VkCommandBuffer cb, const ShaderInfo* vs, bool indexed, const C
             if (u.offset >= from) {
                 u.offset -= from, u.ptr -= from;
             } else {  // too near the ring's start to bind at offset - from: a copy of [0, end) with only the fetched part
-                u = upload_alloc_at(kRingVertexTail, (end + 15) & ~15ull, 16);
+                const uint64_t span = (end - from + 15) & ~15ull;
+                u = upload_alloc_at(kRingVertexTail, span, 16);
+                if (u.offset >= from) {
+                    u.offset -= from, u.ptr -= from;
+                } else {
+                    u = upload_alloc_at(kRingVertexTail, (end + 15) & ~15ull, 16);
+                }
                 frame_guest_read(p + from, end - from, kReadVertex);
                 std::memcpy(u.ptr + from, p + from, end - from);
             }
