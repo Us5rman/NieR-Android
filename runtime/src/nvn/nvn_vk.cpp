@@ -565,6 +565,39 @@ namespace {
 std::atomic<uint64_t> g_ring_calls[kRingSites], g_ring_bytes[kRingSites];
 }
 
+namespace {
+bool g_ring_noncoherent = false;
+uint64_t ring_atom() {
+    return std::max<uint64_t>(1, g_device_props.limits.nonCoherentAtomSize);
+}
+}
+
+bool ring_noncoherent() {
+    return g_ring_noncoherent;
+}
+
+void ring_flush(uint64_t offset, uint64_t size) {
+    if (!g_ring_noncoherent || !size || offset >= g_upload_size) return;
+    const uint64_t atom = ring_atom(), lo = offset / atom * atom;
+    uint64_t hi = (std::min(offset + size, g_upload_size) + atom - 1) / atom * atom;
+    VkMappedMemoryRange r{VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE};
+    r.memory = g_upload_memory;
+    r.offset = lo;
+    r.size = hi >= g_upload_size ? VK_WHOLE_SIZE : hi - lo;
+    p_vkFlushMappedMemoryRanges(g_device, 1, &r);
+}
+
+void ring_invalidate(const uint8_t* p, uint64_t size) {
+    if (!g_ring_noncoherent || !g_upload_ptr || !size || p < g_upload_ptr || p >= g_upload_ptr + g_upload_size) return;
+    const uint64_t offset = uint64_t(p - g_upload_ptr), atom = ring_atom(), lo = offset / atom * atom;
+    uint64_t hi = (std::min(offset + size, g_upload_size) + atom - 1) / atom * atom;
+    VkMappedMemoryRange r{VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE};
+    r.memory = g_upload_memory;
+    r.offset = lo;
+    r.size = hi >= g_upload_size ? VK_WHOLE_SIZE : hi - lo;
+    p_vkInvalidateMappedMemoryRanges(g_device, 1, &r);
+}
+
 Upload upload_alloc_at(RingSite site, uint64_t size, uint64_t align) {
     g_ring_calls[site].fetch_add(1, std::memory_order_relaxed);
     g_ring_bytes[site].fetch_add(size, std::memory_order_relaxed);
@@ -626,6 +659,17 @@ void make_upload_buffer(uint64_t size) {
     VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
     ai.allocationSize = req.size;
     ai.memoryTypeIndex = upload_memory_type(req.memoryTypeBits);  // nvn_caps.cpp (NX_RING_CACHED)
+    if (const char* e = std::getenv("NX_RING_CACHED"); e && e[0] == '2' && async_gpu()) {
+        for (uint32_t k = 0; k < g_memory.memoryTypeCount; k++) {
+            const VkMemoryPropertyFlags f = g_memory.memoryTypes[k].propertyFlags;
+            if ((req.memoryTypeBits >> k & 1) && (f & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) && (f & VK_MEMORY_PROPERTY_HOST_CACHED_BIT)) {
+                ai.memoryTypeIndex = k;
+                g_ring_noncoherent = !(f & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+                log("nvn/vk: upload ring in cached memory, type %u, %s", k, g_ring_noncoherent ? "flushed before each submit" : "coherent");
+                break;
+            }
+        }
+    }
     p_vkAllocateMemory(g_device, &ai, nullptr, &g_upload_memory);
     p_vkBindBufferMemory(g_device, g_upload, g_upload_memory, 0);
     void* p = nullptr;

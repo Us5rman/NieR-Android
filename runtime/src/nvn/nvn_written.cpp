@@ -765,6 +765,7 @@ void write_back_log(uint64_t frames) {
 }
 
 void apply_write_back(const WriteBack& w) {
+    ring_invalidate(w.from, w.size);
     static const bool whole = std::getenv("NX_WRITE_BACK_WHOLE") != nullptr;
     const uint64_t t0 = plat::monotonic_ns();
     g_wb_count++, g_wb_bytes += w.size;

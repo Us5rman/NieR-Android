@@ -130,6 +130,9 @@ enum RingSite : uint32_t {
 };
 Upload upload_alloc_at(RingSite site, uint64_t size, uint64_t align);
 void ring_sites_log(uint64_t frames);
+bool ring_noncoherent();
+void ring_flush(uint64_t offset, uint64_t size);
+void ring_invalidate(const uint8_t* p, uint64_t size);
 // nvn_frames.cpp: a buffer of its own for one big texture upload, freed when the submit being recorded retires.
 Upload staging_alloc(uint64_t size);
 // nvn_pipeline_cache.cpp: the on-disk pipeline cache, and the cost of what the replay creates (logged per window).

@@ -358,6 +358,27 @@ bool begin_part(VkCommandBuffer cb) {
 
 // Ends `cb` and queues it (Metal encoding happens inside vkQueueSubmit: MoltenVK's synchronous submits). False:
 // nothing was queued, `fence` will not signal.
+uint64_t g_flushed = 0;
+void flush_ring_pending() {
+    if (g_head < g_flushed) g_flushed = 0;
+    if (g_head == g_flushed) return;
+    if (ring_noncoherent()) {
+        const uint64_t n = g_head - g_flushed;
+        if (n >= g_ring_size) {
+            ring_flush(0, g_ring_size);
+        } else {
+            const uint64_t from = g_flushed % g_ring_size, to = g_head % g_ring_size;
+            if (from < to) {
+                ring_flush(from, to - from);
+            } else {
+                ring_flush(from, g_ring_size - from);
+                if (to) ring_flush(0, to);
+            }
+        }
+    }
+    g_flushed = g_head;
+}
+
 bool submit_part(VkCommandBuffer cb, VkFence fence, VkSemaphore wait, VkSemaphore signal) {
     uint64_t t0 = plat::monotonic_ns();
     // The host reads compute results after the fence.
@@ -381,6 +402,7 @@ bool submit_part(VkCommandBuffer cb, VkFence fence, VkSemaphore wait, VkSemaphor
         si.signalSemaphoreCount = 1;
         si.pSignalSemaphores = &signal;
     }
+    flush_ring_pending();
     p_vkResetFences(vk_device(), 1, &fence);
     VkResult r = p_vkQueueSubmit(vk_queue(), 1, &si, fence);
     g_times.encode_ns += plat::monotonic_ns() - t0;
