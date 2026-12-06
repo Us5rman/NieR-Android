@@ -19,6 +19,7 @@
 #include "platform.h"
 #include "touch_layout.h"
 
+#include "nvn_stats.h"
 namespace nx::nvn {
 
 using namespace nx::vk;
@@ -67,12 +68,12 @@ const uint32_t kVertex[] = {
 // (overlay.vert and overlay.frag, kOverlayVertex and kOverlayFragment).
 #include "nvn_present_spirv.inc"
 
-constexpr size_t kOverlayMax = 32;  // Overlay.shape[32] in tools/shaders/present/overlay.glsl
+constexpr size_t kOverlayMax = 96;  // Overlay.shape[96] in tools/shaders/present/overlay.glsl
 
 // The labels' 5x7 glyphs, Overlay.font in overlay.glsl (a uniform block: a constant array indexed per pixel was slow on
 // the Adreno 610). One row per entry, bit 4 = the left column: 0 none, 1 A, 2 B, 3 X, 4 Y, 5 L, 6 R, 7 Z, 8 +, 9 -,
 // 10 up, 11 down, 12 left, 13 right, 14 3, 15..24 the digits 0..9 (the FPS counter).
-const uint32_t kFont[25 * 7] = {
+const uint32_t kFont[29 * 7] = {
     0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
     0x0Eu, 0x11u, 0x11u, 0x1Fu, 0x11u, 0x11u, 0x11u,
     0x1Eu, 0x11u, 0x11u, 0x1Eu, 0x11u, 0x11u, 0x1Eu,
@@ -97,9 +98,13 @@ const uint32_t kFont[25 * 7] = {
     0x06u, 0x08u, 0x10u, 0x1Eu, 0x11u, 0x11u, 0x0Eu,
     0x1Fu, 0x01u, 0x02u, 0x04u, 0x08u, 0x08u, 0x08u,
     0x0Eu, 0x11u, 0x11u, 0x0Eu, 0x11u, 0x11u, 0x0Eu,
-    0x0Eu, 0x11u, 0x11u, 0x0Fu, 0x01u, 0x02u, 0x0Cu
+    0x0Eu, 0x11u, 0x11u, 0x0Fu, 0x01u, 0x02u, 0x0Cu,
+    0x0Eu, 0x11u, 0x10u, 0x17u, 0x11u, 0x11u, 0x0Fu,
+    0x0Eu, 0x11u, 0x10u, 0x10u, 0x10u, 0x11u, 0x0Eu,
+    0x11u, 0x11u, 0x11u, 0x11u, 0x0Au, 0x0Au, 0x04u,
+    0x11u, 0x1Bu, 0x15u, 0x15u, 0x11u, 0x11u, 0x11u
 };
-constexpr size_t kFontWords = 44 * 4;  // uvec4 font[44]
+constexpr size_t kFontWords = 52 * 4;  // uvec4 font[52]
 constexpr size_t kOverlayBytes = 16 * kOverlayMax + 4 * kFontWords;
 constexpr VkShaderStageFlags kPushStages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
 
@@ -464,6 +469,7 @@ bool present_pass_record(VkCommandBuffer cb, GpuImage& src, const int32_t* crop,
         uint32_t label = (plat::kGlyphDigit0 + v / 10) | (plat::kGlyphDigit0 + v % 10) << 5;
         shapes[count++] = {0.20f, 0.05f, 0.035f, 0.0f, label};
     }
+    count = hud::emit_overlay(shapes, count, kOverlayMax, tw / th, vk_device());
     auto* dst = reinterpret_cast<float*>(ubo.ptr);
     for (size_t k = 0; k < count; k++)
         dst[4 * k] = shapes[k].x, dst[4 * k + 1] = shapes[k].y, dst[4 * k + 2] = shapes[k].r,

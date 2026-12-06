@@ -28,6 +28,7 @@
 
 #include <nx/game.h>
 
+#include "nvn_stats.h"
 namespace nx::nvn {
 
 using namespace nx::vk;
@@ -247,6 +248,10 @@ bool init() {
     const bool display_timing = has_extension(dext, "VK_GOOGLE_display_timing") &&
                                 !(std::getenv("NX_DISPLAY_TIMING") && std::getenv("NX_DISPLAY_TIMING")[0] == '0');
     if (display_timing) dexts.push_back("VK_GOOGLE_display_timing");
+    if (has_extension(dext, "VK_EXT_memory_budget")) {
+        dexts.push_back("VK_EXT_memory_budget");
+        hud::set_budget(true);
+    }
     if (has_extension(dext, "VK_KHR_portability_subset")) {
         dexts.push_back("VK_KHR_portability_subset");
         *tail = &fport, tail = &fport.pNext;
@@ -277,6 +282,7 @@ bool init() {
         log("nvn/vk: Vulkan %u.%u device without dynamic rendering: render pass objects", VK_API_VERSION_MAJOR(props.apiVersion),
             VK_API_VERSION_MINOR(props.apiVersion));
     g_features = features.features;
+    hud::set_physical(g_physical);
     // NX_ASTC_DECODE=1|linear|srgb: the CPU decoder even where the GPU has ASTC (to compare the two on one GPU).
     set_astc_native(g_features.textureCompressionASTC_LDR, is_adreno_6xx_or_older());
     if (g_features.textureCompressionASTC_LDR && is_adreno_6xx_or_older() && !astc_native())

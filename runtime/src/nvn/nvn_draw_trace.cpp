@@ -29,7 +29,7 @@ static bool trace_pass_ok(uint64_t from) {
         return e && std::sscanf(e, "%llu,%llu,%llu", &pf, &pa, &pb) == 3;
     }();
     if (!pe) return g_stats.done >= from;
-    return g_tp_frame == pf && g_tp_ord >= pa && g_tp_ord <= pb;
+    static uint64_t lk = 0; if (!lk && g_tp_frame >= pf && g_tp_ord >= pa) lk = g_tp_frame; return lk && g_tp_frame == lk && g_tp_ord >= pa && g_tp_ord <= pb;
 }
 
 namespace {

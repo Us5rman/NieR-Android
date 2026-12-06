@@ -56,6 +56,7 @@
 #include "nvn_vk.h"
 #include "platform.h"
 
+#include "nvn_stats.h"
 namespace nx::nvn {
 
 using namespace nx::vk;
@@ -351,6 +352,7 @@ bool begin_part(VkCommandBuffer cb) {
     mb.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
     p_vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &mb, 0,
                            nullptr, 0, nullptr);
+    hud::gpu_begin(vk_device(), cb);
     return true;
 }
 
@@ -364,6 +366,7 @@ bool submit_part(VkCommandBuffer cb, VkFence fence, VkSemaphore wait, VkSemaphor
     mb.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
     p_vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &mb, 0, nullptr, 0,
                            nullptr);
+    hud::gpu_end(cb);
     p_vkEndCommandBuffer(cb);
     VkPipelineStageFlags stage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
     VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};

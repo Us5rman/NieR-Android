@@ -12,6 +12,6 @@ layout(push_constant) uniform P {
     vec4 crop;
 } p;
 layout(set = 0, binding = 1) uniform Overlay {
-    vec4 shape[32];
-    uvec4 font[44];
+    vec4 shape[96];
+    uvec4 font[52];
 } ov;

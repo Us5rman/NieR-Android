@@ -314,6 +314,13 @@ class Launcher : Activity() {
                 listOf("Activado", "Desactivado"), listOf("On", "Off"))
         opt("NX_DEBUG", "Modo depuración", "Debug mode", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
         opt("NX_SHOW_FPS", "Contador de FPS", "FPS counter", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
+        opt("NX_STAT_GPU", "Uso de GPU", "GPU usage", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
+        opt("NX_STAT_VRAM", "VRAM usada", "VRAM used", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
+        opt("NX_STAT_RAM", "RAM total usada", "Total RAM used", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
+        opt("NX_STAT_APP", "RAM del juego", "Game RAM", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
+        opt("NX_STAT_CPU", "Uso de CPU", "CPU usage", listOf("off", "avg", "sep", "little", "big", "prime"),
+                listOf("Desactivado", "Promedio", "Todos los núcleos", "Núcleos pequeños", "Núcleos medios", "Núcleo principal"),
+                listOf("Off", "Average", "All cores", "Little cores", "Mid cores", "Prime core"))
         opt("NX_UPLOAD_RING_MB", "Buffer de carga GPU", "GPU upload buffer",
                 listOf("auto", "96", "128", "192", "256", "384"),
                 listOf("Automático", "96 MB", "128 MB", "192 MB", "256 MB", "384 MB"),
@@ -484,7 +491,7 @@ class Launcher : Activity() {
         when (pageNames[index].second) {
             "game" -> pageGame()
             "display" -> for (k in listOf("RESOLUTION", "NX_STRETCH", "GRAPHICS", "NX_FPS_CAP", "NX_SHADOWS",
-                    "NX_NIER_MIN_SCALE", "NX_DISABLE_BLOOM", "NX_SHOW_FPS", "NX_UPLOAD_RING_MB", "NX_BCN_LAYER")) optionRow(content, k)
+                    "NX_NIER_MIN_SCALE", "NX_DISABLE_BLOOM", "NX_SHOW_FPS", "NX_STAT_GPU", "NX_STAT_VRAM", "NX_STAT_RAM", "NX_STAT_APP", "NX_STAT_CPU", "NX_UPLOAD_RING_MB", "NX_BCN_LAYER")) optionRow(content, k)
             "controls" -> pageControls()
             "data" -> pageData()
             else -> pageSystem()
