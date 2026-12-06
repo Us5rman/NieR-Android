@@ -174,10 +174,50 @@ uint64_t touch_button(float x, float y) {
     return right ? kA : kB;
 }
 
+void window_size(float& w, float& h) {
+    static ANativeWindow* last = nullptr;
+    static float cw = 0, ch = 0;
+    static uint64_t at = 0;
+    ANativeWindow* win = android_window();
+    const uint64_t now = monotonic_ns();
+    if (win && (win != last || now - at > 2'000'000'000ull)) {
+        last = win;
+        at = now;
+        cw = float(ANativeWindow_getWidth(win));
+        ch = float(ANativeWindow_getHeight(win));
+    }
+    w = cw;
+    h = ch;
+}
+
+std::atomic<uint64_t> g_slow_log_ns{0};
+
+void log_slow(const char* what, uint64_t ns, uint64_t now) {
+    uint64_t last = g_slow_log_ns.load(std::memory_order_relaxed);
+    if (ns < 1'000'000 || now - last < 1'000'000'000ull) return;
+    if (!g_slow_log_ns.compare_exchange_strong(last, now)) return;
+    nx::log("input: %s took %.2f ms", what, double(ns) / 1e6);
+}
+
+struct InputTimer {
+    uint64_t t0 = monotonic_ns();
+    ~InputTimer() {
+        const uint64_t now = monotonic_ns();
+        log_slow("touch event", now - t0, now);
+    }
+};
+
 }  // namespace
 
 int32_t on_input(android_app*, AInputEvent* e) {
+    InputTimer timer;
+    float win_w = 0, win_h = 0;
+    if (AInputEvent_getType(e) == AINPUT_EVENT_TYPE_MOTION) window_size(win_w, win_h);
     std::lock_guard lk(g_in);
+    if (win_w > 0 && win_h > 0) {
+        g_w = win_w;
+        g_h = win_h;
+    }
     int32_t type = AInputEvent_getType(e);
     int32_t src = AInputEvent_getSource(e);
     if (type == AINPUT_EVENT_TYPE_KEY) {
@@ -240,10 +280,6 @@ int32_t on_input(android_app*, AInputEvent* e) {
     size_t index = size_t((action & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >> AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT);
     const uint64_t now = monotonic_ns();
     g_last_touch_ns = now;
-    if (ANativeWindow* w = android_window()) {
-        g_w = float(ANativeWindow_getWidth(w));
-        g_h = float(ANativeWindow_getHeight(w));
-    }
     if (kind == AMOTION_EVENT_ACTION_DOWN || kind == AMOTION_EVENT_ACTION_POINTER_DOWN) {
         if (kind == AMOTION_EVENT_ACTION_DOWN) g_touches.clear();
         int32_t pid = AMotionEvent_getPointerId(e, index);
@@ -311,7 +347,9 @@ bool headless() {  // NX_HEADLESS (platform.h)
 }
 
 void read_pad(PadState& p) {
+    const uint64_t wait_start = monotonic_ns();
     std::lock_guard lk(g_in);
+    log_slow("pad lock wait", monotonic_ns() - wait_start, wait_start);
     p.buttons |= g_pad_buttons.buttons;
     if (g_pad_buttons.lx || g_pad_buttons.ly) {
         p.lx = g_pad_buttons.lx;
