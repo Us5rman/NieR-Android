@@ -905,6 +905,13 @@ class Launcher : Activity() {
                         z.closeEntry()
                     }
                 }
+                // NX_SNAP_PASSES screenshots (frames/00000_d*.ppm), at most 64
+                File(dataDir(), "frames").listFiles { x -> x.name.startsWith("00000_d") && x.name.endsWith(".ppm") }
+                        ?.sortedBy { it.name }?.take(64)?.forEach { f ->
+                            z.putNextEntry(java.util.zip.ZipEntry("frames/" + f.name))
+                            f.inputStream().use { it.copyTo(z) }
+                            z.closeEntry()
+                        }
             }
             android.media.MediaScannerConnection.scanFile(this, arrayOf(out.path), null, null)
             Toast.makeText(this, Lang.f("Registros exportados a Descargas/%s", "Logs exported to Download/%s", out.name),
