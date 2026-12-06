@@ -273,6 +273,7 @@ void begin_rendering(VkCommandBuffer cb, const Targets& t) {
         gpu_profile_annotate(s + "]");
     }
     pass_census(t, colors, formats, dimg, depth, stencil, extent);  // NX_PASS_CENSUS
+    trace_note_pass_begin(g_frame.load());
     {
         static const char* pl = std::getenv("NX_PASS_LOG");
         static const uint64_t pl_period = pl ? std::strtoull(pl, nullptr, 10) : 0;

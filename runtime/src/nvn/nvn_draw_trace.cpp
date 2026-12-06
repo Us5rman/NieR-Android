@@ -16,6 +16,21 @@
 namespace nx::nvn::replay {
 
 using namespace nx::vk;
+static uint64_t g_tp_frame = 0;
+static uint32_t g_tp_ord = 0;
+void trace_note_pass_begin(uint64_t frame) {
+    if (frame != g_tp_frame) g_tp_frame = frame, g_tp_ord = 0;
+    g_tp_ord++;
+}
+static bool trace_pass_ok(uint64_t from) {
+    static unsigned long long pf = 0, pa = 0, pb = 0;
+    static const bool pe = [] {
+        const char* e = std::getenv("NX_TRACE_PASS");
+        return e && std::sscanf(e, "%llu,%llu,%llu", &pf, &pa, &pb) == 3;
+    }();
+    if (!pe) return g_stats.done >= from;
+    return g_tp_frame == pf && g_tp_ord >= pa && g_tp_ord <= pb;
+}
 
 namespace {
 
@@ -484,7 +499,7 @@ void trace_draw(const Targets& t, uint32_t mode, bool indexed, const Cmd& c, con
     // NX_TRACE_FS_HASH=<hash>[,<hash>...]: only draws with those fragment shaders.
     static const char* fs_env = std::getenv("NX_TRACE_FS_HASH");
     static const uint64_t trace_count = std::getenv("NX_TRACE_COUNT") ? std::strtoull(std::getenv("NX_TRACE_COUNT"), nullptr, 10) : 80;
-    if (trace_env && g_stats.done >= trace_from && traced < trace_count && (!trace_target || t.colors[0] == trace_target) &&
+    if (trace_env && trace_pass_ok(trace_from) && traced < trace_count && (!trace_target || t.colors[0] == trace_target) &&
         (!fs_env || (fs && std::strstr(fs_env, fs->hash.c_str())))) {  // one hash or a comma list
         traced++;
         // NX_TRACE_VERTS=1: the first 3 vertices of stream 0 as floats and halves (8 words each at most).

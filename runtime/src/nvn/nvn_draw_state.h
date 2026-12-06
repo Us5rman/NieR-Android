@@ -192,3 +192,5 @@ void trace_compute_once(const ShaderInfo* cs, uint32_t x, uint32_t y, uint32_t z
 void trace_skin(bool indexed, const Cmd& c, const ShaderInfo* vs, const ShaderInfo* fs);
 
 }  // namespace nx::nvn::replay
+
+namespace nx::nvn::replay { void trace_note_pass_begin(uint64_t frame); }
