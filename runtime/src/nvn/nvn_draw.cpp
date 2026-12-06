@@ -692,7 +692,11 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
             }
     }
     // Textures first: an upload or a layout change cannot happen inside the render pass.
-    uint32_t gathered = gather_textures(*shaders);
+    uint32_t gathered;
+    {
+        impact::Scope gather_scope(impact::kGather);
+        gathered = gather_textures(*shaders);
+    }
     {   // NX_DUMP_DRAW_TEXTURES=<fs hash>@<draw>: the images the first such draw samples, snapshotted (frames/00000_c00000NN)
         static const char* env = std::getenv("NX_DUMP_DRAW_TEXTURES");
         static int done_count = 0;
@@ -886,13 +890,18 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
                 g_state.viewport[0], g_state.viewport[1], g_state.viewport[2], g_state.viewport[3]);
         }
     }
-    VkPipeline pipeline = graphics_pipeline(key, layout);
+    VkPipeline pipeline;
+    {
+        impact::Scope pipeline_scope(impact::kPipelineLookup);
+        pipeline = graphics_pipeline(key, layout);
+    }
     if (!pipeline) {
         g_stats.no_pipeline++;
         return false;
     }
 
     if (g_bound.cb != cb || draw_slow(kSlowState)) g_bound = Bound{}, g_bound.cb = cb;
+    impact::Scope commands_scope(impact::kVkCommands);
     if (g_bound.pipeline != pipeline) {
         p_vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
         g_bound.pipeline = pipeline, g_state_set++;

@@ -12,11 +12,12 @@
 namespace nx::nvn::impact {
 
 enum Cat : uint8_t {
-    kVertexCopy, kIndexCopy, kBlockCopy, kOtherCopy, kHostScratch, kTextureUpload, kDescSets, kDrawRecord, kCats
+    kVertexCopy, kIndexCopy, kBlockCopy, kOtherCopy, kHostScratch, kTextureUpload, kDescSets, kDrawRecord, kGather, kPipelineLookup, kVkCommands, kCats
 };
 inline constexpr const char* kNames[kCats] = {"vertex buffer copies", "index buffer copies", "uniform/storage copies",
                                               "other buffer copies", "host scratch uniforms", "texture uploads",
-                                              "descriptor sets", "draw recording (rest)"};
+                                              "descriptor sets", "draw recording (rest)", "draw: gather textures",
+                                              "draw: pipeline lookup", "draw: Vulkan commands"};
 
 struct Totals {
     std::atomic<uint64_t> ns[kCats]{}, calls[kCats]{}, bytes[kCats]{};
