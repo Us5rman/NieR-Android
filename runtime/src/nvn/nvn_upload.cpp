@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <set>
+#include <tuple>
 #include <vector>
 
 #include "nvn_astc.h"
@@ -180,6 +181,22 @@ static void upload_texture_impl(VkCommandBuffer cb, const Texture& t, GpuImage& 
         for (uint64_t k = 0; k < t.storage_size; k += 64) nz += m[k] != 0;
         log("nvn: upload %ux%u fmt %#x stride %u: %zu of %llu sampled bytes non-zero", t.width, t.height, t.format,
             t.stride, nz, (unsigned long long)(t.storage_size / 64));
+    }
+    // Debug mode: a texture first uploaded over memory that is still all zero (not streamed in yet?) comes out black
+    // until something uploads it again. One line per size, format and level count, the first 60.
+    if (impact::debug_mode() && !was_uploaded && !t.stride) {
+        static std::set<std::tuple<uint32_t, uint32_t, uint32_t, uint32_t, uint32_t>> seen;
+        const uint8_t* m = reinterpret_cast<const uint8_t*>(t.memory);
+        bool zero = true;
+        for (uint64_t k = 0; zero && k + 8 <= t.storage_size; k += 64) {
+            uint64_t v;
+            std::memcpy(&v, m + k, 8);
+            zero = v == 0;
+        }
+        if (zero && seen.size() < 60 && seen.insert({t.width, t.height, t.format, t.levels, t.target}).second)
+            log("nvn: texture upload over zeroed memory: %ux%u fmt %#x %u levels target %u (%llu KB) at %llx", t.width,
+                t.height, t.format, t.levels, t.target, (unsigned long long)(t.storage_size >> 10),
+                (unsigned long long)t.memory);
     }
     uint32_t bw = 1, bh = 1, bytes = 4;
     format_block(t.format, bw, bh, bytes);
