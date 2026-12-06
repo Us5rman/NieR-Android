@@ -1192,6 +1192,40 @@ void draw_log_stats() {
         (unsigned long long)t.breaks_textures, (unsigned long long)t.breaks_targets, (unsigned long long)t.dispatches);
 }
 
+// NX_SNAP_PASSES=<frame>: in the first presented frame >= <frame>, every colour target of every render pass is
+// snapshotted when the pass ends (frames/00000_d<pass hex><slot hex>.ppm, up to 64; the log line "snap_pass" maps
+// each file to its pass, slot, size and format). Shows at which pass something turns black.
+static void snap_passes_end(VkCommandBuffer cb) {
+    static const char* env = std::getenv("NX_SNAP_PASSES");
+    if (!env || !env[0]) return;
+    static const uint64_t from = std::strtoull(env, nullptr, 10);
+    static bool started = false;
+    static uint64_t frame = 0;
+    static uint32_t pass_no = 0, taken = 0;
+    const uint64_t f = g_frame.load();
+    if (!started) {
+        if (f < from) return;
+        started = true, frame = f;
+        log("snap_pass: capturing frame %llu", (unsigned long long)f);
+    }
+    if (f != frame) return;
+    const uint32_t pass = pass_no++;
+    for (uint32_t k = 0; k < g_pass.color_count && k < 8; k++) {
+        GpuImage* img = g_pass_images[k];
+        if (!img || !img->image || taken >= 64) continue;
+        VkFormat fm = img->format;
+        if (fm == VK_FORMAT_R32_UINT || fm == VK_FORMAT_R16_UINT || fm == VK_FORMAT_R8_UINT ||
+            fm == VK_FORMAT_R8G8B8A8_UINT || fm == VK_FORMAT_R32G32_UINT || fm == VK_FORMAT_R32G32B32A32_UINT)
+            continue;
+        const uint64_t tag = 0xD0000000ull + uint64_t(pass) * 16 + k;
+        taken++;
+        log("snap_pass: pass %u slot %u -> frames/00000_%llx.ppm: %ux%u vkfmt %d", pass, k, (unsigned long long)tag,
+            img->width, img->height, int(fm));
+        g_snap_layer = 0, g_snap_level = 0;
+        debug_snapshot(cb, *img, tag);
+    }
+}
+
 void pass_end_only(VkCommandBuffer cb, int reason) {
     if (!g_rendering) return;
     g_pass_ends[reason & 7]++, trace_pass("end: reason", g_pass, uint32_t(reason), 0);
@@ -1226,6 +1260,7 @@ void pass_end_only(VkCommandBuffer cb, int reason) {
     for (uint32_t k = 0; k < 9; k++)  // this pass's targets only (the other slots may name freed images)
         if ((k < g_pass.color_count || (k == 8 && g_pass.depth)) && g_pass_images[k])
             g_pass_images[k]->rendered_at = g_pass_serial;
+    snap_passes_end(cb);  // NX_SNAP_PASSES
     gpu_profile_mark(cb, "outside passes (clears, uploads, copies)");
 }
 void draw_end_rendering(VkCommandBuffer cb, int reason) {  // and the pending clears (nvn_clears.cpp)

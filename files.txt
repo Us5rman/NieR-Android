@@ -1,0 +1,5 @@
+./runtime/src/nvn/nvn_draw_trace.cpp
+./runtime/src/nvn/nvn_vk.h
+./runtime/src/nvn/nvn_draw_state.h
+./runtime/src/nvn/nvn_debug.cpp
+./runtime/src/nvn/nvn_draw.cpp
