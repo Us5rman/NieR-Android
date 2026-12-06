@@ -1,3 +1,0 @@
-./runtime/src/loader.cpp
-./games/nier/kotlin/io/github/nierrecomp/Launcher.kt
-./games/nier/java/io/github/nierrecomp/SaveFiles.java
