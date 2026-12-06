@@ -273,6 +273,24 @@ void begin_rendering(VkCommandBuffer cb, const Targets& t) {
         gpu_profile_annotate(s + "]");
     }
     pass_census(t, colors, formats, dimg, depth, stencil, extent);  // NX_PASS_CENSUS
+    {
+        static const char* pl = std::getenv("NX_PASS_LOG");
+        static const uint64_t pl_period = pl ? std::strtoull(pl, nullptr, 10) : 0;
+        static uint64_t pl_seen = 0;
+        static uint32_t pl_n = 0;
+        const uint64_t fr = g_frame.load();
+        if (pl_period && fr > 0 && fr % pl_period == 0) {
+            if (pl_seen != fr) pl_seen = fr, pl_n = 0;
+            pl_n++;
+            auto lop = [](VkAttachmentLoadOp o) { return o == VK_ATTACHMENT_LOAD_OP_LOAD ? 'L' : o == VK_ATTACHMENT_LOAD_OP_CLEAR ? 'C' : '-'; };
+            char b[400];
+            int n = std::snprintf(b, sizeof b, "passlog f%llu #%u %ux%u cleared %x fresh %x:", (unsigned long long)fr, pl_n, extent.width, extent.height, cleared, fresh);
+            for (uint32_t k = 0; k < t.color_count && k < 8 && n > 0 && n < 330; k++)
+                if (colors[k].imageView) n += std::snprintf(b + n, sizeof b - n, " c%u[%llx f%d %c]", k, (unsigned long long)(uintptr_t)g_pass_images[k], int(formats[k]), lop(colors[k].loadOp));
+            if (dimg && n > 0 && n < 330) std::snprintf(b + n, sizeof b - n, " d[%llx %c%c]", (unsigned long long)(uintptr_t)dimg, lop(depth.loadOp), lop(stencil.loadOp));
+            log("%s", b);
+        }
+    }
     VkRenderingInfo ri{VK_STRUCTURE_TYPE_RENDERING_INFO};
     ri.renderArea = {{0, 0}, extent};
     ri.layerCount = 1;
