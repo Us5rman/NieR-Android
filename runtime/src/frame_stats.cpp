@@ -267,15 +267,37 @@ void frame_thread_tick(int role) {
     r.wall_from = now, r.cpu_from = cpu_ns;
 }
 
+#if defined(__ANDROID__)
+bool input_active();
+#endif
+
 void frame_presented() {
     frame_thread_tick(0);
     static uint64_t last = 0, n = 0, bins[7] = {};
+#if defined(__ANDROID__)
+    static uint64_t in_count[2] = {};
+    static double in_ms[2] = {};
+#endif
     uint64_t now = monotonic_ns();
     if (last) {
         double ms = double(now - last) / 1e6;
         bins[ms < 14 ? 0 : ms < 19 ? 1 : ms < 25 ? 2 : ms < 31 ? 3 : ms < 36 ? 4 : ms < 50 ? 5 : 6]++;
+#if defined(__ANDROID__)
+        const int a = input_active() ? 1 : 0;
+        in_count[a]++;
+        in_ms[a] += ms;
+#endif
     }
     last = now;
+#if defined(__ANDROID__)
+    if ((n + 1) % 150 == 0) {
+        log("input: idle %llu frames %.1f ms avg, active %llu frames %.1f ms avg", (unsigned long long)in_count[0],
+            in_count[0] ? in_ms[0] / double(in_count[0]) : 0.0, (unsigned long long)in_count[1],
+            in_count[1] ? in_ms[1] / double(in_count[1]) : 0.0);
+        in_count[0] = in_count[1] = 0;
+        in_ms[0] = in_ms[1] = 0;
+    }
+#endif
     if (++n % 600) return;
     log("present intervals over 600: <14 ms %llu, 14-19 %llu, 19-25 %llu, 25-31 %llu, 31-36 %llu, 36-50 %llu, "
         "more %llu",

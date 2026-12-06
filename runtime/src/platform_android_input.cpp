@@ -346,6 +346,12 @@ bool headless() {  // NX_HEADLESS (platform.h)
     return on;
 }
 
+bool input_active() {
+    std::lock_guard lk(g_in);
+    return !g_touches.empty() || g_pad_buttons.buttons || g_pad_buttons.lx || g_pad_buttons.ly || g_pad_buttons.rx ||
+           g_pad_buttons.ry;
+}
+
 void read_pad(PadState& p) {
     const uint64_t wait_start = monotonic_ns();
     std::lock_guard lk(g_in);
