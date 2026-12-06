@@ -10,7 +10,7 @@ layout(location = 0) out vec4 color;
 
 // Glyph `g` at q (cells: x 0..5 left to right, y 0..7 top to bottom): 1 inside a lit cell.
 float glyph(uint g, vec2 q) {
-    if (g == 0u || g >= 29u || q.x < 0.0 || q.y < 0.0 || q.x >= 5.0 || q.y >= 7.0) return 0.0;
+    if (g == 0u || g >= 35u || q.x < 0.0 || q.y < 0.0 || q.x >= 5.0 || q.y >= 7.0) return 0.0;
     uint f = g * 7u + uint(q.y);
     uint row = ov.font[f >> 2u][f & 3u];
     return float((row >> (4u - uint(q.x))) & 1u);
@@ -54,11 +54,31 @@ vec4 jump_icon(vec2 c) {
 }
 
 // Alpha 0 with a label: the label alone, fully opaque (the FPS counter).
+// Stats text (id >= 4096): three glyphs of 6 bits each, on a dark strip. A cell is 0.1 of the shape's radius; the group
+// spans cells x 0..18 and y -1..8 (the glyphs sit on rows 0..6), so neighbouring groups and lines tile. The alpha
+// field picks the tint: 0 white, .25 green, .5 yellow, .75 red.
+void stats_text(uint t, float a, vec2 v, float r) {
+    vec2 q = v / (r * 0.1) + vec2(9.0, 3.5);
+    if (q.x < 0.0 || q.x >= 18.0 || q.y < -1.0 || q.y >= 8.0) discard;
+    uint g1 = t & 63u, g2 = (t >> 6u) & 63u, g3 = (t >> 12u) & 63u;
+    float tint = floor(a * 4.0 + 0.01);
+    vec3 rgb = tint < 0.5 ? vec3(1.0) : tint < 1.5 ? vec3(0.45, 1.0, 0.5) : tint < 2.5 ? vec3(1.0, 0.85, 0.3) : vec3(1.0, 0.4, 0.35);
+    vec2 qs = q - vec2(0.6);
+    float lit = max(max(glyph(g1, q), glyph(g2, q - vec2(6.0, 0.0))), glyph(g3, q - vec2(12.0, 0.0)));
+    float shade = max(max(glyph(g1, qs), glyph(g2, qs - vec2(6.0, 0.0))), glyph(g3, qs - vec2(12.0, 0.0)));
+    float see = 0.5 * (1.0 - 0.8 * shade);  // what shows through the strip
+    color = vec4(rgb * lit, see * (1.0 - lit));
+}
+
 void main() {
     vec4 s = ov.shape[index];
     float id = floor(s.w * 0.25);
     float a = s.w - id * 4.0;
     vec2 v = vec2((up.x - s.x) * p.off.w, up.y - s.y);
+    if (id >= 4096.0) {
+        stats_text(uint(id) - 4096u, a, v, s.z);
+        return;
+    }
     float d = length(v);
     vec2 c = v * (256.0 / s.z);
     px = max(fwidth(c.x), 0.0001);  // before any branch: derivatives need every pixel of the quad

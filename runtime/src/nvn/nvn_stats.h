@@ -264,21 +264,24 @@ inline void sample(bool gpu, bool vram, bool ram, bool app, bool cpu) {
     s.prev_ticks = t;
 }
 
-struct Cell {
-    uint8_t g;
-    int c;
-};
-
-inline void put(std::vector<Cell>& v, int& cell, char ch) {
-    uint8_t g = 0;
-    if (ch >= '0' && ch <= '9') g = uint8_t(15 + (ch - '0'));
-    else if (ch == 'G') g = 25;
-    else if (ch == 'C') g = 26;
-    else if (ch == 'V') g = 27;
-    else if (ch == 'M') g = 28;
-    else if (ch == 'R') g = 6;
-    if (g) v.push_back({g, cell});
-    cell += 6;
+// Glyph ids in the overlay font (nvn_present.cpp, kFont); 0 is blank.
+inline uint32_t glyph_of(char ch) {
+    if (ch >= '0' && ch <= '9') return uint32_t(15 + (ch - '0'));
+    switch (ch) {
+        case 'A': return 1;
+        case 'R': return 6;
+        case 'G': return 25;
+        case 'C': return 26;
+        case 'V': return 27;
+        case 'M': return 28;
+        case 'F': return 29;
+        case 'P': return 30;
+        case 'S': return 31;
+        case 'U': return 32;
+        case '%': return 33;
+        case '.': return 34;
+        default: return 0;
+    }
 }
 
 inline std::string num(int v) {
@@ -287,27 +290,56 @@ inline std::string num(int v) {
     return b;
 }
 
-inline size_t emit_overlay(nx::plat::OverlayShape* shapes, size_t count, size_t max, float aspect, VkDevice d) {
+// Tint of a line (the overlay's alpha field, in quarters): 0 white, 1 green, 2 yellow, 3 red.
+inline int tint_load(int pct) { return pct < 60 ? 1 : pct < 85 ? 2 : 3; }
+
+struct Line {
+    std::string text;
+    int tint = 0;
+};
+
+// FPS over the last second and the frame time behind it, counted per present.
+inline void fps_tick(int& fps, int& ms10) {
+    static uint64_t t0 = now_ns(), frames = 0;
+    static int last_fps = 0, last_ms10 = 0;
+    const uint64_t now = now_ns();
+    frames++;
+    if (now - t0 >= 1000000000ull) {
+        last_fps = int((double(frames) * 1e9 / double(now - t0)) + 0.5);
+        last_ms10 = int(double(now - t0) / 1e5 / double(frames) + 0.5);
+        frames = 0, t0 = now;
+    }
+    fps = last_fps, ms10 = last_ms10;
+}
+
+// The stats block, top left, as text on a dark strip: one shape per three glyphs (overlay.frag, stats_text). Cells are
+// whole pixels so the 5x7 glyphs stay sharp. Nothing is drawn unless NX_SHOW_FPS=1; the other NX_STAT_* switches pick
+// the lines, NX_STAT_SIZE the cell size.
+inline size_t emit_overlay(nx::plat::OverlayShape* shapes, size_t count, size_t max, float tw, float th, VkDevice d) {
     State& s = st();
     auto flag = [](const char* k) {
         std::string e = nx::plat::live_env(k);
         return !e.empty() && e[0] == '1';
     };
-    const bool gpu = flag("NX_STAT_GPU"), vram = flag("NX_STAT_VRAM"), ram = flag("NX_STAT_RAM"),
-               app = flag("NX_STAT_APP");
-    const std::string mode = nx::plat::live_env("NX_STAT_CPU");
+    const bool fps_on = flag("NX_SHOW_FPS");
+    const bool gpu = fps_on && flag("NX_STAT_GPU"), vram = fps_on && flag("NX_STAT_VRAM"),
+               ram = fps_on && flag("NX_STAT_RAM"), app = fps_on && flag("NX_STAT_APP"),
+               frame_time = fps_on && flag("NX_STAT_FRAMETIME");
+    const std::string mode = fps_on ? nx::plat::live_env("NX_STAT_CPU") : std::string();
     const bool cpu = mode == "avg" || mode == "sep" || mode == "little" || mode == "big" || mode == "prime";
     s.gpu_on.store(gpu, std::memory_order_relaxed);
-    if (!gpu && !vram && !ram && !app && !cpu) return count;
+    if (!fps_on) return count;
     if (gpu) gpu_poll(d);
     sample(gpu, vram, ram, app, cpu);
     const int n = s.cores ? s.cores : kMaxCores;
 
-    std::vector<std::string> lines;
-    if (gpu) lines.push_back("G" + num(s.gpu_pct));
-    if (vram && s.vram_mb >= 0) lines.push_back("V" + num(s.vram_mb));
-    if (ram) lines.push_back("R" + num(s.ram_pct));
-    if (app) lines.push_back("M" + num(s.app_mb));
+    int fps = 0, ms10 = 0;
+    fps_tick(fps, ms10);
+    const int fps_tint = fps >= 50 ? 1 : fps >= 30 ? 2 : 3;
+    std::vector<Line> lines;
+    lines.push_back({" FPS " + num(std::min(fps, 999)) + " ", fps_tint});
+    if (frame_time) lines.push_back({" MS " + num(std::min(ms10, 9999) / 10) + "." + num(std::min(ms10, 9999) % 10) + " ", fps_tint});
+    if (gpu) lines.push_back({" GPU " + num(s.gpu_pct) + "% ", tint_load(s.gpu_pct)});
     if (cpu) {
         int lo = 0, hi = n - 1;
         bool avg = mode == "avg";
@@ -316,30 +348,31 @@ inline size_t emit_overlay(nx::plat::OverlayShape* shapes, size_t count, size_t 
         else if (mode == "prime") lo = hi = n - 1;
         if (lo > hi) avg = true;
         if (avg) {
-            lines.push_back("C" + num(s.avg_pct));
+            lines.push_back({" CPU " + num(s.avg_pct) + "% ", tint_load(s.avg_pct)});
         } else {
-            std::string l = "C";
-            for (int i = lo; i <= hi; i++) l += " " + num(s.core_pct[i]);
-            lines.push_back(l);
+            std::string l = " CPU";
+            int worst = 0;
+            for (int i = lo; i <= hi; i++) l += " " + num(s.core_pct[i]), worst = std::max(worst, s.core_pct[i]);
+            lines.push_back({l + " ", tint_load(worst)});
         }
     }
+    if (ram) lines.push_back({" RAM " + num(s.ram_pct) + "% ", s.ram_pct < 75 ? 1 : s.ram_pct < 90 ? 2 : 3});
+    if (app) lines.push_back({" APP " + num(s.app_mb) + "M ", 0});
+    if (vram && s.vram_mb >= 0) lines.push_back({" VRAM " + num(s.vram_mb) + "M ", 0});
 
-    const float r = 0.03f, pitch = 0.036f, y0 = 0.095f, x_left = 0.175f;
+    const std::string size = nx::plat::live_env("NX_STAT_SIZE");
+    const float per_height = size == "s" ? 0.0028f : size == "l" ? 0.0048f : 0.0036f;
+    const float cell = std::max(2.0f, std::floor(th * per_height + 0.5f));
+    const float r = cell * 10.0f / th;
+    const float left = std::floor(0.175f * tw), top = std::floor(0.04f * th);
     for (size_t li = 0; li < lines.size(); li++) {
-        std::vector<Cell> cells;
-        int cell = 0;
-        for (char ch : lines[li]) {
-            if (ch == ' ') cell += 6;
-            else put(cells, cell, ch);
-        }
-        const float y = y0 + pitch * float(li);
-        for (size_t i = 0; i < cells.size() && count < max; i++) {
-            const bool pair = i + 1 < cells.size() && cells[i + 1].c == cells[i].c + 6;
-            const uint32_t label = pair ? (uint32_t(cells[i].g) | uint32_t(cells[i + 1].g) << 5) : uint32_t(cells[i].g);
-            const float center = float(cells[i].c) + (pair ? 5.5f : 2.5f);
-            const float x = x_left + center * 0.1f * r / aspect;
-            shapes[count++] = {x, y, r, 0.0f, label};
-            if (pair) i++;
+        const std::string& text = lines[li].text;
+        for (size_t g = 0; g * 3 < text.size() && count < max; g++) {
+            uint32_t label = 0;
+            for (size_t k = 0; k < 3 && g * 3 + k < text.size(); k++) label |= glyph_of(text[g * 3 + k]) << (6 * k);
+            const float x = (left + (9.0f + 18.0f * float(g)) * cell) / tw;
+            const float y = (top + (4.5f + 9.0f * float(li)) * cell) / th;
+            shapes[count++] = {x, y, r, 0.25f * float(lines[li].tint), 4096u + label};
         }
     }
     return count;

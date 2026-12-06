@@ -314,13 +314,16 @@ class Launcher : Activity() {
                 listOf("Activado", "Desactivado"), listOf("On", "Off"))
         opt("NX_DEBUG", "Modo depuración", "Debug mode", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
         opt("NX_SHOW_FPS", "Contador de FPS", "FPS counter", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
-        opt("NX_STAT_GPU", "Uso de GPU", "GPU usage", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
-        opt("NX_STAT_VRAM", "VRAM usada", "VRAM used", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
-        opt("NX_STAT_RAM", "RAM total usada", "Total RAM used", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
-        opt("NX_STAT_APP", "RAM del juego", "Game RAM", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
-        opt("NX_STAT_CPU", "Uso de CPU", "CPU usage", listOf("off", "avg", "sep", "little", "big", "prime"),
+        opt("NX_STAT_FRAMETIME", "› Tiempo de fotograma", "› Frame time", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
+        opt("NX_STAT_GPU", "› Uso de GPU", "› GPU usage", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
+        opt("NX_STAT_CPU", "› Uso de CPU", "› CPU usage", listOf("off", "avg", "sep", "little", "big", "prime"),
                 listOf("Desactivado", "Promedio", "Todos los núcleos", "Núcleos pequeños", "Núcleos medios", "Núcleo principal"),
                 listOf("Off", "Average", "All cores", "Little cores", "Mid cores", "Prime core"))
+        opt("NX_STAT_RAM", "› RAM total usada", "› Total RAM used", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
+        opt("NX_STAT_APP", "› RAM del juego", "› Game RAM", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
+        opt("NX_STAT_VRAM", "› VRAM usada", "› VRAM used", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
+        opt("NX_STAT_SIZE", "› Tamaño del texto", "› Text size", listOf("s", "m", "l"),
+                listOf("Pequeño", "Mediano", "Grande"), listOf("Small", "Medium", "Large"), 1)
         opt("NX_UPLOAD_RING_MB", "Buffer de carga GPU", "GPU upload buffer",
                 listOf("auto", "96", "128", "192", "256", "384"),
                 listOf("Automático", "96 MB", "128 MB", "192 MB", "256 MB", "384 MB"),
@@ -347,11 +350,15 @@ class Launcher : Activity() {
 
     private fun option(key: String): Option = options.first { it.key == key }
 
+    private val statKeys = listOf("NX_STAT_FRAMETIME", "NX_STAT_GPU", "NX_STAT_CPU", "NX_STAT_RAM", "NX_STAT_APP", "NX_STAT_VRAM",
+            "NX_STAT_SIZE")
+
     private fun optionRow(parent: LinearLayout, key: String) {
         val o = option(key)
         rows.choice(parent, o.title(), { o.label() }) { d ->
             o.pick = (o.pick + d + o.values.size) % o.values.size
             save()
+            if (key == "NX_SHOW_FPS") showPage(page)  // the stats rows come and go with it
         }
     }
 
@@ -490,8 +497,12 @@ class Launcher : Activity() {
         rows.title(content, pageNames[index].first)
         when (pageNames[index].second) {
             "game" -> pageGame()
-            "display" -> for (k in listOf("RESOLUTION", "NX_STRETCH", "GRAPHICS", "NX_FPS_CAP", "NX_SHADOWS",
-                    "NX_NIER_MIN_SCALE", "NX_DISABLE_BLOOM", "NX_SHOW_FPS", "NX_STAT_GPU", "NX_STAT_VRAM", "NX_STAT_RAM", "NX_STAT_APP", "NX_STAT_CPU", "NX_UPLOAD_RING_MB", "NX_BCN_LAYER")) optionRow(content, k)
+            "display" -> {
+                for (k in listOf("RESOLUTION", "NX_STRETCH", "GRAPHICS", "NX_FPS_CAP", "NX_SHADOWS",
+                        "NX_NIER_MIN_SCALE", "NX_DISABLE_BLOOM", "NX_SHOW_FPS")) optionRow(content, k)
+                if (option("NX_SHOW_FPS").pick == 1) for (k in statKeys) optionRow(content, k)
+                for (k in listOf("NX_UPLOAD_RING_MB", "NX_BCN_LAYER")) optionRow(content, k)
+            }
             "controls" -> pageControls()
             "data" -> pageData()
             else -> pageSystem()

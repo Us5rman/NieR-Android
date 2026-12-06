@@ -13,5 +13,5 @@ layout(push_constant) uniform P {
 } p;
 layout(set = 0, binding = 1) uniform Overlay {
     vec4 shape[96];
-    uvec4 font[52];
+    uvec4 font[64];
 } ov;

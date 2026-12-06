@@ -73,8 +73,9 @@ constexpr size_t kOverlayMax = 96;  // Overlay.shape[96] in tools/shaders/presen
 
 // The labels' 5x7 glyphs, Overlay.font in overlay.glsl (a uniform block: a constant array indexed per pixel was slow on
 // the Adreno 610). One row per entry, bit 4 = the left column: 0 none, 1 A, 2 B, 3 X, 4 Y, 5 L, 6 R, 7 Z, 8 +, 9 -,
-// 10 up, 11 down, 12 left, 13 right, 14 3, 15..24 the digits 0..9 (the FPS counter).
-const uint32_t kFont[29 * 7] = {
+// 10 up, 11 down, 12 left, 13 right, 14 3, 15..24 the digits 0..9, 25 G, 26 C, 27 V, 28 M, 29 F, 30 P, 31 S, 32 U, 33 %,
+// 34 . (the stats text, nvn_stats.h; 31 is the jump button's picture in the touch labels).
+const uint32_t kFont[35 * 7] = {
     0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
     0x0Eu, 0x11u, 0x11u, 0x1Fu, 0x11u, 0x11u, 0x11u,
     0x1Eu, 0x11u, 0x11u, 0x1Eu, 0x11u, 0x11u, 0x1Eu,
@@ -103,9 +104,15 @@ const uint32_t kFont[29 * 7] = {
     0x0Eu, 0x11u, 0x10u, 0x17u, 0x11u, 0x11u, 0x0Fu,
     0x0Eu, 0x11u, 0x10u, 0x10u, 0x10u, 0x11u, 0x0Eu,
     0x11u, 0x11u, 0x11u, 0x11u, 0x0Au, 0x0Au, 0x04u,
-    0x11u, 0x1Bu, 0x15u, 0x15u, 0x11u, 0x11u, 0x11u
+    0x11u, 0x1Bu, 0x15u, 0x15u, 0x11u, 0x11u, 0x11u,
+    0x1Fu, 0x10u, 0x10u, 0x1Eu, 0x10u, 0x10u, 0x10u,
+    0x1Eu, 0x11u, 0x11u, 0x1Eu, 0x10u, 0x10u, 0x10u,
+    0x0Fu, 0x10u, 0x10u, 0x0Eu, 0x01u, 0x01u, 0x1Eu,
+    0x11u, 0x11u, 0x11u, 0x11u, 0x11u, 0x11u, 0x0Eu,
+    0x19u, 0x19u, 0x02u, 0x04u, 0x08u, 0x13u, 0x13u,
+    0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x0Cu, 0x0Cu
 };
-constexpr size_t kFontWords = 52 * 4;  // uvec4 font[52]
+constexpr size_t kFontWords = 64 * 4;  // uvec4 font[64]
 constexpr size_t kOverlayBytes = 16 * kOverlayMax + 4 * kFontWords;
 constexpr VkShaderStageFlags kPushStages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
 
@@ -455,23 +462,8 @@ bool present_pass_record(VkCommandBuffer cb, GpuImage& src, const int32_t* crop,
     // The touch controls (platform_android_input.cpp), in upright uv; none elsewhere.
     plat::OverlayShape shapes[kOverlayMax];
     size_t count = plat::touch_overlay(shapes, kOverlayMax);
-    // NX_SHOW_FPS=1 (the launcher's FPS counter, off by default): presents over the last second, top left.
-    const bool show_fps = [] {
-        const std::string e = plat::live_env("NX_SHOW_FPS");
-        return !e.empty() && e[0] == '1';
-    }();
-    if (show_fps && count < kOverlayMax) {
-        static uint64_t t0 = plat::monotonic_ns(), frames = 0;
-        static uint32_t fps = 0;
-        uint64_t now = plat::monotonic_ns();
-        frames++;
-        if (now - t0 >= 1'000'000'000ull) fps = uint32_t((frames * 1'000'000'000ull + (now - t0) / 2) / (now - t0)), frames = 0, t0 = now;
-        uint32_t v = std::min<uint32_t>(fps, 99);
-        uint32_t label = (plat::kGlyphDigit0 + v / 10) | (plat::kGlyphDigit0 + v % 10) << 5;
-        shapes[count++] = {0.20f, 0.05f, 0.035f, 0.0f, label};
-    }
     const size_t before_hud = count;
-    count = hud::emit_overlay(shapes, count, kOverlayMax, tw / th, vk_device());
+    count = hud::emit_overlay(shapes, count, kOverlayMax, tw, th, vk_device());
     if (impact::debug_mode()) {
         static uint64_t said = 0;
         const uint64_t now = plat::monotonic_ns();
