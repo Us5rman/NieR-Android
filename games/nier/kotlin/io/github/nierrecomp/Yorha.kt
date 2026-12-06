@@ -2,7 +2,9 @@ package io.github.nierrecomp
 
 import android.content.Context
 import android.content.res.ColorStateList
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
@@ -11,6 +13,8 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.widget.LinearLayout
+import android.widget.PopupWindow
+import android.widget.ScrollView
 import android.widget.TextView
 import java.util.Locale
 import kotlin.math.PI
@@ -141,6 +145,107 @@ class YorhaRows(private val ctx: Context) {
         parent.addView(Yorha.line(ctx))
     }
 
+    fun dropdown(parent: LinearLayout, label: String, labels: List<String>, current: () -> Int, onPick: (Int) -> Unit) {
+        val row = rowBase()
+        row.isClickable = true
+        row.background = Yorha.pressBackground()
+        val name = Yorha.text(ctx, label, 14f)
+        mirror(name, Yorha.INK)
+        row.addView(name, LinearLayout.LayoutParams(0, wrap, 1f))
+        val v = Yorha.text(ctx, "", 14f, Yorha.INK_DEEP, true)
+        mirror(v, Yorha.INK_DEEP)
+        v.gravity = Gravity.END
+        fun show() { v.text = labels.getOrElse(current()) { "" } }
+        show()
+        row.addView(v, LinearLayout.LayoutParams(wrap, wrap))
+        row.setOnClickListener {
+            Sfx.popOpen()
+            openList(row, labels, current()) { i ->
+                onPick(i)
+                show()
+            }
+        }
+        parent.addView(row)
+        parent.addView(Yorha.line(ctx))
+    }
+
+    private fun openList(anchor: View, labels: List<String>, selected: Int, pick: (Int) -> Unit) {
+        var popup: PopupWindow? = null
+        var selectedView: View? = null
+        val column = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        labels.forEachIndexed { i, text ->
+            val on = i == selected
+            val item = Yorha.text(ctx, text, 15f, if (on) Yorha.PAPER else Yorha.INK_DEEP, on, 0.04f).apply {
+                gravity = Gravity.CENTER
+                minHeight = ctx.dp(36)
+                setPadding(ctx.dp(18), ctx.dp(6), ctx.dp(18), ctx.dp(6))
+                isClickable = true
+                if (on) {
+                    setBackgroundColor(Yorha.INK)
+                } else {
+                    background = Yorha.pressBackground()
+                    setTextColor(Yorha.flipOnPress(Yorha.INK_DEEP))
+                }
+            }
+            if (on) selectedView = item
+            item.setOnClickListener {
+                popup?.dismiss()
+                Sfx.popPick()
+                if (i != selected) pick(i)
+            }
+            column.addView(item, LinearLayout.LayoutParams(match, wrap))
+        }
+        val scroller = ScrollView(ctx).apply {
+            isVerticalScrollBarEnabled = false
+            addView(column)
+        }
+        val frame = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Yorha.PAPER)
+            addView(Yorha.line(ctx))
+            addView(scroller, LinearLayout.LayoutParams(match, wrap))
+            addView(Yorha.line(ctx))
+        }
+        val dm = ctx.resources.displayMetrics
+        val margin = ctx.dp(12)
+        val maxH = dm.heightPixels - 2 * margin
+        frame.measure(View.MeasureSpec.makeMeasureSpec(dm.widthPixels / 2, View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(maxH, View.MeasureSpec.AT_MOST))
+        val w = maxOf(frame.measuredWidth, ctx.dp(190)).coerceAtMost(dm.widthPixels / 2)
+        val h = frame.measuredHeight.coerceAtMost(maxH)
+        val window = PopupWindow(frame, w, h, true)
+        window.isOutsideTouchable = true
+        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        window.elevation = ctx.dp(6).toFloat()
+        popup = window
+        val loc = IntArray(2)
+        anchor.getLocationInWindow(loc)
+        val x = (loc[0] + anchor.width - w - ctx.dp(8)).coerceAtLeast(margin)
+        var y = loc[1] + anchor.height
+        if (y + h > dm.heightPixels - margin) y = (dm.heightPixels - margin - h).coerceAtLeast(margin)
+        window.showAtLocation(anchor.rootView, Gravity.TOP or Gravity.START, x, y)
+        scroller.post {
+            selectedView?.let { scroller.scrollTo(0, (it.top - h / 2 + it.height / 2).coerceAtLeast(0)) }
+        }
+    }
+
+    fun slider(parent: LinearLayout, label: String, count: Int, current: () -> Int, display: () -> String,
+               onChange: (Int) -> Unit) {
+        val row = rowBase()
+        row.addView(Yorha.text(ctx, label, 14f), LinearLayout.LayoutParams(0, wrap, 1f))
+        val value = Yorha.text(ctx, display(), 14f, Yorha.INK_DEEP, true)
+        value.gravity = Gravity.END
+        value.minWidth = ctx.dp(58)
+        val bar = SegBar(ctx, count, current()) { i ->
+            onChange(i)
+            value.text = display()
+        }
+        row.addView(bar, LinearLayout.LayoutParams(ctx.dp(190), ctx.dp(32)))
+        row.addView(value, LinearLayout.LayoutParams(wrap, wrap).apply { marginStart = ctx.dp(8) })
+        parent.addView(row)
+        parent.addView(Yorha.line(ctx))
+    }
+
     private fun chipBackground(): StateListDrawable {
         fun box(fill: Int) = GradientDrawable().apply {
             setColor(fill)
@@ -237,5 +342,51 @@ class DotBorder(ctx: Context) : View(ctx) {
             c.drawCircle(x, y - 2 * d, 1.1f * d, p); c.drawCircle(x - 3 * d, y + 2 * d, 1.1f * d, p); c.drawCircle(x + 3 * d, y + 2 * d, 1.1f * d, p)
             x += 34 * d
         }
+    }
+}
+
+private class SegBar(ctx: Context, private val count: Int, private var index: Int, private val changed: (Int) -> Unit) :
+        View(ctx) {
+    private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Yorha.INK; style = Paint.Style.FILL }
+    private val soft = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Yorha.INK_SOFT; style = Paint.Style.FILL }
+    private val cells = 30
+
+    override fun onDraw(c: Canvas) {
+        val d = resources.displayMetrics.density
+        val pad = 6 * d
+        val step = (width - 2 * pad) / (cells - 1)
+        val cy = height / 2f
+        val frac = if (count > 1) index / (count - 1f) else 0f
+        val filled = Math.round(frac * (cells - 1))
+        for (i in 0 until cells) {
+            val x = pad + step * i
+            if (i <= filled) c.drawRect(x - d, cy - 7 * d, x + d, cy + 7 * d, ink)
+            else c.drawCircle(x, cy, 1.1f * d, soft)
+        }
+        val mx = pad + step * filled
+        c.drawRect(mx - 1.5f * d, cy - 11 * d, mx + 1.5f * d, cy + 11 * d, ink)
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                move(e.x)
+            }
+            MotionEvent.ACTION_MOVE -> move(e.x)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> parent?.requestDisallowInterceptTouchEvent(false)
+        }
+        return true
+    }
+
+    private fun move(x: Float) {
+        val pad = 6 * resources.displayMetrics.density
+        val f = ((x - pad) / (width - 2 * pad)).coerceIn(0f, 1f)
+        val i = Math.round(f * (count - 1))
+        if (i == index) return
+        index = i
+        if (i == 0 || i == count - 1) Sfx.slideEdge() else Sfx.slide()
+        invalidate()
+        changed(i)
     }
 }

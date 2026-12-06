@@ -54,6 +54,8 @@ class Launcher : Activity() {
     ) {
         fun label(): String = Lang.t(labelsEs[pick], labelsEn[pick])
         fun title(): String = Lang.t(es, en)
+        fun labels(): List<String> = labelsEs.indices.map { Lang.t(labelsEs[it], labelsEn[it]) }
+        fun numeric(): Boolean = values.size >= 3 && values.all { it.toDoubleOrNull() != null }
     }
 
     private val options = ArrayList<Option>()
@@ -360,10 +362,17 @@ class Launcher : Activity() {
 
     private fun optionRow(parent: LinearLayout, key: String) {
         val o = option(key)
-        rows.choice(parent, o.title(), { o.label() }) { d ->
-            o.pick = (o.pick + d + o.values.size) % o.values.size
-            save()
-            if (key == "NX_SHOW_FPS") showPage(page)  // the stats rows come and go with it
+        if (o.numeric()) {
+            rows.slider(parent, o.title(), o.values.size, { o.pick }, { o.label() }) { i ->
+                o.pick = i
+                save()
+            }
+        } else {
+            rows.dropdown(parent, o.title(), o.labels(), { o.pick }) { i ->
+                o.pick = i
+                save()
+                if (key == "NX_SHOW_FPS") showPage(page)
+            }
         }
     }
 

@@ -11,7 +11,7 @@ import kotlin.math.sin
 /** Menu sounds, synthesised on the spot (short soft digital blips), so no audio files ship with the app. */
 object Sfx {
     private const val SR = 22050
-    private val tracks = arrayOfNulls<AudioTrack>(4)
+    private val tracks = arrayOfNulls<AudioTrack>(8)
 
     private fun synth(parts: List<Pair<Float, Int>>, gain: Float): ShortArray {
         val out = ArrayList<Short>()
@@ -45,6 +45,10 @@ object Sfx {
         tracks[1] = make(listOf(1320f to 55, 1980f to 95), 0.36f)     // confirm
         tracks[2] = make(listOf(990f to 55, 660f to 95), 0.32f)       // back
         tracks[3] = make(listOf(880f to 50, 1175f to 85), 0.34f)      // select
+        tracks[4] = make(listOf(784f to 38, 988f to 38, 1319f to 75), 0.30f)    // list opens
+        tracks[5] = make(listOf(1397f to 38, 1397f to 38, 1865f to 80), 0.34f)  // list pick
+        tracks[6] = make(listOf(2349f to 24), 0.22f)                            // slider step
+        tracks[7] = make(listOf(1568f to 30, 1175f to 55), 0.28f)               // slider end
     }
 
     private fun play(i: Int) {
@@ -55,6 +59,10 @@ object Sfx {
     fun ok() = play(1)
     fun back() = play(2)
     fun select() = play(3)
+    fun popOpen() = play(4)
+    fun popPick() = play(5)
+    fun slide() = play(6)
+    fun slideEdge() = play(7)
 
     fun release() {
         for (i in tracks.indices) { try { tracks[i]?.release() } catch (e: Exception) { }; tracks[i] = null }
