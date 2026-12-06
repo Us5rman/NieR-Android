@@ -562,13 +562,20 @@ class Launcher : Activity() {
     }
 
     private fun pageData() {
-        pageGameFiles()
+        rows.actions(content, t("Reconstruir shaders", "Rebuild shaders"),
+                t("Reconstruir", "Rebuild") to {
+                    withAccess {
+                        if (dataReady()) startActivity(Intent(this, ImportActivity::class.java).putExtra(ImportActivity.EXTRA_REBUILD, true))
+                        else nextStep()
+                    }
+                })
         rows.actions(content, t("Partidas guardadas", "Saves"),
                 t("Importar", "Import") to { withAccess { askImport() } },
                 t("Exportar", "Export") to { withAccess { exportSaves() } })
         rows.actions(content, "Mods",
                 t("Instalar", "Install") to { withAccess { pick(PICK_MOD, "*/*", false) } },
                 t("Gestionar", "Manage") to { withAccess { manageMods() } })
+        pageGameFiles()
     }
 
     private fun pageSystem() {

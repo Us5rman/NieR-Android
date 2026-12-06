@@ -30,7 +30,8 @@ public class GameMenu extends Activity {
 
     static final String[] LIVE_KEYS = {"NX_TOUCH_SHOW", "NX_TOUCH_HIDE", "NX_TOUCH_SIZE", "NX_TOUCH_OPACITY",
             "NX_STICK_SENSITIVITY", "NX_CAMERA_SENSITIVITY", "NX_TOUCH_LAYOUT", "NX_TOUCH_MIRROR", "NX_SHADOWS",
-            "NX_DISABLE_BLOOM", "NX_SHOW_FPS"};
+            "NX_DISABLE_BLOOM", "NX_SHOW_FPS", "NX_STAT_ALL", "NX_STAT_FRAMETIME", "NX_STAT_GPU", "NX_STAT_CPU",
+            "NX_STAT_RAM", "NX_STAT_APP", "NX_STAT_VRAM", "NX_STAT_SIZE"};
 
     Map<String, String> config;
     LinearLayout list;
@@ -124,6 +125,23 @@ public class GameMenu extends Activity {
                 new String[] {t("Desactivado", "Off"), t("Activado", "On")});
         cycle(t("Contador de FPS", "FPS counter"), "NX_SHOW_FPS", "0", new String[] {"0", "1"},
                 new String[] {t("Desactivado", "Off"), t("Activado", "On")});
+        if ("1".equals(config.get("NX_SHOW_FPS"))) {
+            String[] flags = {"0", "1"};
+            String[] flagLabels = {t("Desactivado", "Off"), t("Activado", "On")};
+            cycle(t("› Mostrar todo", "› Show everything"), "NX_STAT_ALL", "0", flags, flagLabels);
+            cycle(t("› Tiempo de fotograma", "› Frame time"), "NX_STAT_FRAMETIME", "0", flags, flagLabels);
+            cycle(t("› Uso de GPU", "› GPU usage"), "NX_STAT_GPU", "0", flags, flagLabels);
+            cycle(t("› Uso de CPU", "› CPU usage"), "NX_STAT_CPU", "off",
+                    new String[] {"off", "avg", "sep", "little", "big", "prime"},
+                    new String[] {t("Desactivado", "Off"), t("Promedio", "Average"), t("Todos los núcleos", "All cores"),
+                            t("Núcleos pequeños", "Little cores"), t("Núcleos medios", "Mid cores"),
+                            t("Núcleo principal", "Prime core")});
+            cycle(t("› RAM total usada", "› Total RAM used"), "NX_STAT_RAM", "0", flags, flagLabels);
+            cycle(t("› RAM del juego", "› Game RAM"), "NX_STAT_APP", "0", flags, flagLabels);
+            cycle(t("› VRAM usada", "› VRAM used"), "NX_STAT_VRAM", "0", flags, flagLabels);
+            cycle(t("› Tamaño del texto", "› Text size"), "NX_STAT_SIZE", "m", new String[] {"s", "m", "l"},
+                    new String[] {t("Pequeño", "Small"), t("Mediano", "Medium"), t("Grande", "Large")});
+        }
         note(t("La resolución y los fotogramas por segundo se cambian en el menú de inicio.",
                 "Resolution and frame rate are changed in the launcher."));
 
@@ -138,6 +156,7 @@ public class GameMenu extends Activity {
         config.put(key, value);
         GameActivity.apply(key, value);
         Launcher.writeConfig(configFile(), config);
+        if (key.equals("NX_SHOW_FPS")) build();
         for (Runnable r : refreshers) r.run();
     }
 

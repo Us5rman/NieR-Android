@@ -27,7 +27,7 @@ import java.io.File;
  */
 public class ImportActivity extends Activity {
     static final String EXTRA_BASE = "base", EXTRA_BASE_NAME = "base_name", EXTRA_UPDATE = "update",
-            EXTRA_UPDATE_NAME = "update_name", EXTRA_TEST = "test";
+            EXTRA_UPDATE_NAME = "update_name", EXTRA_TEST = "test", EXTRA_REBUILD = "rebuild";
 
     TextView status;
     ProgressBar bar;
@@ -35,6 +35,7 @@ public class ImportActivity extends Activity {
     final Handler ui = new Handler(Looper.getMainLooper());
     volatile boolean running;
     boolean test;
+    boolean rebuild;
 
     String t(String spanish, String english) { return Lang.t(spanish, english); }
 
@@ -50,13 +51,19 @@ public class ImportActivity extends Activity {
         int pad = dp(32);
         root.setPadding(pad, pad, pad, pad);
         TextView title = new TextView(this);
-        title.setText(t("Preparando el juego", "Preparing the game"));
+        rebuild = getIntent().getBooleanExtra(EXTRA_REBUILD, false);
+        title.setText(rebuild ? t("Reconstruyendo los shaders", "Rebuilding the shaders")
+                : t("Preparando el juego", "Preparing the game"));
         title.setTextColor(Yorha.INK_DEEP);
         title.setTextSize(22);
         title.setTypeface(Yorha.FONT_BOLD);
         root.addView(title);
         TextView note = new TextView(this);
-        note.setText(t("Solo hace falta una vez. Deja la app abierta hasta que termine: copia el juego con su "
+        if (rebuild) note.setText(t("Vuelve a traducir los shaders con los datos ya preparados y borra las cachés de "
+                        + "pipelines. Deja la app abierta hasta que termine, unos minutos.",
+                "This translates the shaders again from the data already prepared and clears the pipeline caches. Keep "
+                        + "the app open until it ends, a few minutes."));
+        else note.setText(t("Solo hace falta una vez. Deja la app abierta hasta que termine: copia el juego con su "
                         + "actualización (unos 12 GB) y traduce sus shaders, unos minutos.",
                 "This is needed only once. Keep the app open until it ends: it writes the game with its update (about "
                         + "12 GB) and translates its shaders, a few minutes."));
@@ -86,6 +93,7 @@ public class ImportActivity extends Activity {
         root.addView(back);
         setContentView(root);
         if (getIntent().getBooleanExtra(EXTRA_TEST, false)) startTest();
+        else if (rebuild) startRebuild();
         else start();
     }
 
@@ -155,11 +163,58 @@ public class ImportActivity extends Activity {
         }, 500);
     }
 
+    void startRebuild() {
+        final File data = Launcher.dataDir(), work = new File(getCacheDir(), "import");
+        running = true;
+        status.setText(t("Preparando…", "Getting ready…"));
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                int rc;
+                String error = "";
+                try {
+                    int jobs = Math.max(2, Runtime.getRuntime().availableProcessors());
+                    rc = Importer.retranslate(data.getPath(), work.getPath(), jobs);
+                    if (rc != 0) error = Importer.error();
+                } catch (Throwable e) {
+                    rc = 1;
+                    error = String.valueOf(e.getMessage());
+                }
+                final int result = rc;
+                final String message = error;
+                ui.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        running = false;
+                        back.setVisibility(View.VISIBLE);
+                        if (result == 0) {
+                            bar.setProgress(1000);
+                            status.setText(t("Listo. Los shaders se reconstruyeron.", "Done. The shaders were rebuilt."));
+                            setResult(RESULT_OK);
+                        } else {
+                            status.setText(t("No se pudieron reconstruir los shaders: ", "The shaders could not be rebuilt: ") + message);
+                        }
+                    }
+                });
+            }
+        }).start();
+        ui.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (!running) return;
+                int[] p = Importer.progress();
+                show(p[0], p[1], p[2]);
+                ui.postDelayed(this, 500);
+            }
+        }, 500);
+    }
+
     void show(int phase, int done, int rawTotal) {
         int total = Math.max(1, rawTotal);
         // the bar: writing the game 0-60 %, extracting 60-62 %, translating 62-99 %, finishing to 100 %
         double share = (double) Math.min(done, total) / total;
-        int value = phase <= 1 ? (int) (600 * share) : phase == 2 ? 600 + (int) (20 * share)
+        int value = rebuild ? (phase <= 2 ? (int) (40 * share) : phase == 3 ? 40 + (int) (950 * share) : 990)
+                : phase <= 1 ? (int) (600 * share) : phase == 2 ? 600 + (int) (20 * share)
                 : phase == 3 ? 620 + (int) (370 * share) : 990;
         bar.setProgress(value);
         if (phase == 1 && rawTotal > 0)
