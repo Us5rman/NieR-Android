@@ -58,9 +58,9 @@ struct VertexSource {
 std::unordered_map<const uint8_t*, VertexSource> g_vertex_by_addr;
 
 bool upload_stats_on() {
-    static const bool on = [] {  // off by default (it hashes a share of every copy); NX_UPLOAD_STATS=1 turns it on
+    static const bool on = [] {  // on with Debug mode (it hashes a share of every copy); NX_UPLOAD_STATS=0 or 1 overrides
         const char* e = std::getenv("NX_UPLOAD_STATS");
-        return e && e[0] == '1';
+        return e && e[0] ? e[0] == '1' : impact::debug_mode();
     }();
     return on;
 }
@@ -169,6 +169,8 @@ std::array<uint8_t, 0x1000> driver_constants(ShaderStage stage, int st) {
 }
 
 void dedup_log() {
+    static bool said = false;
+    if (!said && impact::debug_mode()) said = true, log("nvn: upload copy: %s", nx::nvn::upload_copy_fast() ? "64-byte lines (NX_FAST_COPY=0 for memcpy)" : "memcpy");
     if (g_copied + g_saved)
         log("nvn: uploads copied %.1f MB, reused %.1f MB", double(g_copied) / 1e6, double(g_saved) / 1e6);
     g_copied = g_saved = 0;

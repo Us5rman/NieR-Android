@@ -10,10 +10,14 @@
 
 namespace nx::nvn {
 
+inline bool upload_copy_fast() {
+    static const bool fast = !(std::getenv("NX_FAST_COPY") && std::getenv("NX_FAST_COPY")[0] == '0');
+    return fast;
+}
+
 inline void upload_copy(void* dst, const void* src, size_t n) {
 #if defined(__aarch64__)
-    static const bool fast = !(std::getenv("NX_FAST_COPY") && std::getenv("NX_FAST_COPY")[0] == '0');
-    if (!fast || n < 256) {
+    if (!upload_copy_fast() || n < 256) {
         std::memcpy(dst, src, n);
         return;
     }

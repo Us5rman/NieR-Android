@@ -49,6 +49,10 @@
 #include <tuple>
 #include <vector>
 
+#if defined(__ANDROID__)
+#include <unistd.h>
+#endif
+
 #include "nvn_vk.h"
 #include "platform.h"
 
@@ -157,7 +161,23 @@ struct StagingEntry {
 std::vector<StagingEntry> g_staging;       // active staging/spill buffers in flight
 std::vector<StagingEntry> g_staging_pool;  // retired kUploadUsage spill buffers kept mapped for reuse
 uint64_t g_staging_pool_bytes = 0;
-constexpr uint64_t kMaxStagingPoolBytes = 48ull << 20;
+uint64_t g_spill_reused = 0;
+
+// Spill buffers (16 MB each) kept mapped after their submit retires. A heavy scene spills about ten per frame, and a
+// pool of three freed and allocated the rest every frame: vkAllocateMemory, the mapping and the first-touch page
+// faults of ~130 MB a frame. NX_SPILL_POOL_MB overrides the size.
+uint64_t staging_pool_cap() {
+    static const uint64_t cap = [] {
+        uint64_t mb = 48;
+#if defined(__ANDROID__)
+        const double gb = double(sysconf(_SC_PHYS_PAGES)) * double(sysconf(_SC_PAGESIZE)) / double(1ull << 30);
+        mb = gb >= 10.0 ? 384 : gb >= 7.0 ? 192 : gb >= 5.0 ? 96 : 48;
+#endif
+        if (const char* e = std::getenv("NX_SPILL_POOL_MB"); e && e[0]) mb = uint64_t(std::clamp(std::atol(e), 16l, 1024l));
+        return mb << 20;
+    }();
+    return cap;
+}
 
 // GPU-written images of destroyed textures, kept a few submits for a new texture over the same memory with the same
 // shape. Wonder re-creates ~180 NVNtexture objects per frame over the same render-target memory: each got a new
@@ -658,6 +678,11 @@ void frame_log(uint64_t frames) {
         log("nvn/vk: staging: %llu buffers, %.1f MB over %llu frames", (unsigned long long)g_staging_count,
             double(g_staging_bytes) / 1e6, (unsigned long long)frames);
     g_staging_count = g_staging_bytes = 0;
+    if (g_spill_reused)
+        log("nvn/vk: spill pool: %llu buffers reused over %llu frames (pool up to %llu MB, %llu MB held)",
+            (unsigned long long)g_spill_reused, (unsigned long long)frames, (unsigned long long)(staging_pool_cap() >> 20),
+            (unsigned long long)(g_staging_pool_bytes >> 20));
+    g_spill_reused = 0;
     if (!pipelined() || !g_stats.submits) return;
     const Stats& t = g_stats;
     log("nvn/vk: pipelined: %llu submits, %llu split (first part: %.0f%% of the replay), write-backs after the first "
@@ -723,8 +748,11 @@ Upload frame_upload_alloc(uint64_t size, uint64_t align) {
         }
         if (reused.ptr) {
             g_spill_buf = reused.buffer, g_spill_ptr = reused.ptr, g_spill_size = reused.cap, g_spill_used = sz;
-            log("nvn/vk: upload ring full (%llu MB in this submit): reused %llu MB spill buffer",
-                (unsigned long long)((g_head - g_begin) >> 20), (unsigned long long)(reused.cap >> 20));
+            static uint64_t said = 0;
+            g_spill_reused++;
+            if (said++ < 16 || said % 600 == 0)
+                log("nvn/vk: upload ring full (%llu MB in this submit): reused %llu MB spill buffer",
+                    (unsigned long long)((g_head - g_begin) >> 20), (unsigned long long)(reused.cap >> 20));
             return {g_spill_buf, 0, g_spill_ptr};
         }
         VkDevice d = vk_device();
@@ -753,8 +781,10 @@ Upload frame_upload_alloc(uint64_t size, uint64_t align) {
         }
         g_staging_count++, g_staging_bytes += cap;
         g_spill_buf = buffer, g_spill_ptr = static_cast<uint8_t*>(p), g_spill_size = cap, g_spill_used = sz;
-        log("nvn/vk: upload ring full (%llu MB in this submit): spilled %llu MB",
-            (unsigned long long)((g_head - g_begin) >> 20), (unsigned long long)(cap >> 20));
+        static uint64_t said = 0;
+        if (said++ < 16 || said % 600 == 0)
+            log("nvn/vk: upload ring full (%llu MB in this submit): spilled %llu MB",
+                (unsigned long long)((g_head - g_begin) >> 20), (unsigned long long)(cap >> 20));
         return {g_spill_buf, 0, g_spill_ptr};
     };
     if (g_spill_buf) {
@@ -890,7 +920,7 @@ void free_retired_images(uint64_t completed) {
         auto done = std::stable_partition(g_staging.begin(), g_staging.end(),
                                           [&](const StagingEntry& e) { return e.serial > completed; });
         for (auto it = done; it != g_staging.end(); ++it) {
-            if (it->reusable && g_staging_pool_bytes + it->cap <= kMaxStagingPoolBytes) {
+            if (it->reusable && g_staging_pool_bytes + it->cap <= staging_pool_cap()) {
                 g_staging_pool_bytes += it->cap;
                 g_staging_pool.push_back(*it);
             } else {

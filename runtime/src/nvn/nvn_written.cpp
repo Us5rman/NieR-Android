@@ -20,6 +20,7 @@
 #endif
 
 #include "nvn_draw_state.h"
+#include "nvn_impact.h"
 #include "platform.h"
 
 namespace nx::nvn {
@@ -507,14 +508,17 @@ struct SpanEntry {
     uint64_t epoch = 0;
 };
 static SpanEntry g_spans[512];
+static uint64_t g_span_hits = 0, g_span_scans = 0, g_span_indices = 0;
 
 static void index_span_cached(const uint8_t* p, uint32_t count, uint32_t size, uint32_t& mn, uint32_t& mx) {
     SpanEntry& e = g_spans[(uintptr_t(p) >> 3 ^ uintptr_t(p) >> 12 ^ count) & 511];
     const uint64_t epoch = dedup_epoch();
     if (e.p == p && e.count == count && e.size == size && e.epoch == epoch) {
         mn = e.mn, mx = e.mx;
+        g_span_hits++;
         return;
     }
+    g_span_scans++, g_span_indices += count;
     index_span(p, count, size, mn, mx);
     if (!written_overlaps(p, uint64_t(count) * size)) e = {p, count, size, mn, mx, epoch};
 }
@@ -728,6 +732,10 @@ void written_log() {
         log("nvn: carried compute results: %llu ranges (%.1f MB), %llu adopted by the next submit, %llu refused (CPU "
             "writes), %llu not carried (arena full)", (unsigned long long)g_carried, double(g_carry_bytes) / 1e6,
             (unsigned long long)g_adopted, (unsigned long long)g_adopt_cpu, (unsigned long long)g_carry_full);
+    if (impact::debug_mode() && g_span_hits + g_span_scans)
+        log("nvn: index spans: %llu from the per-submit cache, %llu scanned (%.1f M indices)",
+            (unsigned long long)g_span_hits, (unsigned long long)g_span_scans, double(g_span_indices) / 1e6);
+    g_span_hits = g_span_scans = g_span_indices = 0;
     g_shared = g_merged = g_composed = g_indirect = 0;
     g_carried = g_carry_bytes = g_adopted = g_adopt_cpu = g_carry_full = 0;
 }
