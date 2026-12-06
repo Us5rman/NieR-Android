@@ -1192,35 +1192,36 @@ void draw_log_stats() {
         (unsigned long long)t.breaks_textures, (unsigned long long)t.breaks_targets, (unsigned long long)t.dispatches);
 }
 
-// NX_SNAP_PASSES=<frame>: in the first presented frame >= <frame>, every colour target of every render pass is
-// snapshotted when the pass ends (frames/00000_d<pass hex><slot hex>.ppm, up to 64; the log line "snap_pass" maps
-// each file to its pass, slot, size and format). Shows at which pass something turns black.
+// NX_SNAP_PASSES=<N>: from the first presented frame >= N, then every N frames, every colour target of 640 pixels
+// wide or more of every render pass is snapshotted when the pass ends (frames/00000_d<ring><pass><slot>.ppm). The
+// files of the last two captures are kept (ring 0 and 1, overwritten in turn); the log lines "snap_pass" map each file
+// to its capture, pass, slot, size and format. Shows at which pass something turns black.
 static void snap_passes_end(VkCommandBuffer cb) {
     static const char* env = std::getenv("NX_SNAP_PASSES");
     if (!env || !env[0]) return;
-    static const uint64_t from = std::strtoull(env, nullptr, 10);
-    static bool started = false;
-    static uint64_t frame = 0;
-    static uint32_t pass_no = 0, taken = 0;
+    static const uint64_t every = std::strtoull(env, nullptr, 10);
+    if (!every) return;
+    static uint64_t next_at = every, current = UINT64_MAX;
+    static uint32_t captures = 0, ring = 0, pass_no = 0, taken = 0;
     const uint64_t f = g_frame.load();
-    if (!started) {
-        if (f < from) return;
-        started = true, frame = f;
-        log("snap_pass: capturing frame %llu", (unsigned long long)f);
+    if (f != current) {
+        if (f < next_at) return;
+        current = f, next_at = f + every;
+        ring = captures++ & 1, pass_no = 0, taken = 0;
+        log("snap_pass: capture %u of frame %llu, ring %u", captures, (unsigned long long)f, ring);
     }
-    if (f != frame) return;
     const uint32_t pass = pass_no++;
     for (uint32_t k = 0; k < g_pass.color_count && k < 8; k++) {
         GpuImage* img = g_pass_images[k];
-        if (!img || !img->image || taken >= 64) continue;
+        if (!img || !img->image || taken >= 64 || img->width < 640) continue;
         VkFormat fm = img->format;
         if (fm == VK_FORMAT_R32_UINT || fm == VK_FORMAT_R16_UINT || fm == VK_FORMAT_R8_UINT ||
             fm == VK_FORMAT_R8G8B8A8_UINT || fm == VK_FORMAT_R32G32_UINT || fm == VK_FORMAT_R32G32B32A32_UINT)
             continue;
-        const uint64_t tag = 0xD0000000ull + uint64_t(pass) * 16 + k;
+        const uint64_t tag = 0xD0000000ull + uint64_t(ring) * 0x100000 + uint64_t(pass) * 16 + k;
         taken++;
-        log("snap_pass: pass %u slot %u -> frames/00000_%llx.ppm: %ux%u vkfmt %d", pass, k, (unsigned long long)tag,
-            img->width, img->height, int(fm));
+        log("snap_pass: capture %u ring %u pass %u slot %u -> frames/00000_%llx.ppm: %ux%u vkfmt %d", captures, ring,
+            pass, k, (unsigned long long)tag, img->width, img->height, int(fm));
         g_snap_layer = 0, g_snap_level = 0;
         debug_snapshot(cb, *img, tag);
     }
