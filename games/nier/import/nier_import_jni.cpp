@@ -86,35 +86,11 @@ std::string build_id(const std::string& main) {
     return hex;
 }
 
-int run(int base_fd, const std::string& base_name, int update_fd, const std::string& update_name, const std::string& keys,
-        const std::string& title_keys, const std::string& data_dir, const std::string& work_dir, int jobs) {
-    g_phase = 1, g_done = 0, g_total = 0, g_cancel = false;
-    set_error("");
-    // 1. the game with its update, written where the NCE build reads it
-    std::vector<nxi::InputFile> in;
-    in.push_back({base_name, base_fd});
-    in.push_back({update_name, update_fd});
-    int kfd = open(keys.c_str(), O_RDONLY | O_CLOEXEC);
-    if (kfd < 0) return fail("cannot read prod.keys");
-    in.push_back({"prod.keys", kfd});
-    int tfd = title_keys.empty() ? -1 : open(title_keys.c_str(), O_RDONLY | O_CLOEXEC);
-    if (tfd >= 0) in.push_back({"title.keys", tfd});
-    nxi::Options opt;
-    opt.out_dir = data_dir;
-    opt.title_id = 0;  // accept any regional base/update pair (010056B015FE8000 US/EU/JP, 0100B8E016F76000 Asia)
-    opt.keep_exefs = true;
-    opt.cancel = &g_cancel;
-    opt.on_progress = [](const nxi::Progress& p) {
-        g_done = int(p.done >> 20);
-        g_total = int(p.total >> 20);
-    };
+// Steps 2-4: the shaders out of <data>/extract/romfs/data000.cpk, translated to SPIR-V into <data>/spirv.
+int shaders_step(const std::string& data_dir, const std::string& work_dir, int jobs, const std::string& base_name,
+                 const std::string& update_name, const std::string& id) {
     std::string err;
-    int rc = nxi::run_import(in, opt, err);
-    close(kfd);
-    if (tfd >= 0) close(tfd);
-    if (rc != 0) return fail(err);
-    std::string id = build_id(data_dir + "/exefs/main");
-    if (id.empty()) return fail("the import wrote no exefs/main");
+    int rc = 0;
     // 2. the shaders out of the game
     g_phase = 2, g_done = 0, g_total = 0;
     remove_tree(work_dir);
@@ -152,6 +128,68 @@ int run(int base_fd, const std::string& base_name, int update_fd, const std::str
     return 0;
 }
 
+// Rebuild shaders: steps 2-4 again on the data already on the phone (no base game, update or keys), then the pipeline
+// caches (pipelines_*) are removed because they were made from the old shaders.
+int retranslate(const std::string& data_dir, const std::string& work_dir, int jobs) {
+    g_phase = 2, g_done = 0, g_total = 0, g_cancel = false;
+    set_error("");
+    const std::string id = build_id(data_dir + "/exefs/main");
+    if (id.empty()) return fail("the prepared data has no exefs/main: prepare the game first");
+    std::string base = "(rebuilt)", update = "(rebuilt)";
+    if (FILE* f = std::fopen((data_dir + "/spirv/import.txt").c_str(), "r")) {
+        char b[512];
+        auto line = [&](std::string& to) {
+            if (!std::fgets(b, sizeof b, f)) return;
+            to = b;
+            while (!to.empty() && (to.back() == '\n' || to.back() == '\r')) to.pop_back();
+        };
+        line(base);
+        line(update);
+        std::fclose(f);
+    }
+    int rc = shaders_step(data_dir, work_dir, jobs, base, update, id);
+    if (rc != 0) return rc;
+    if (DIR* d = opendir(data_dir.c_str())) {
+        while (dirent* e = readdir(d)) {
+            if (std::strncmp(e->d_name, "pipelines_", 10) == 0) unlink((data_dir + "/" + e->d_name).c_str());
+        }
+        closedir(d);
+    }
+    return 0;
+}
+
+int run(int base_fd, const std::string& base_name, int update_fd, const std::string& update_name, const std::string& keys,
+        const std::string& title_keys, const std::string& data_dir, const std::string& work_dir, int jobs) {
+    g_phase = 1, g_done = 0, g_total = 0, g_cancel = false;
+    set_error("");
+    // 1. the game with its update, written where the NCE build reads it
+    std::vector<nxi::InputFile> in;
+    in.push_back({base_name, base_fd});
+    in.push_back({update_name, update_fd});
+    int kfd = open(keys.c_str(), O_RDONLY | O_CLOEXEC);
+    if (kfd < 0) return fail("cannot read prod.keys");
+    in.push_back({"prod.keys", kfd});
+    int tfd = title_keys.empty() ? -1 : open(title_keys.c_str(), O_RDONLY | O_CLOEXEC);
+    if (tfd >= 0) in.push_back({"title.keys", tfd});
+    nxi::Options opt;
+    opt.out_dir = data_dir;
+    opt.title_id = 0;  // accept any regional base/update pair (010056B015FE8000 US/EU/JP, 0100B8E016F76000 Asia)
+    opt.keep_exefs = true;
+    opt.cancel = &g_cancel;
+    opt.on_progress = [](const nxi::Progress& p) {
+        g_done = int(p.done >> 20);
+        g_total = int(p.total >> 20);
+    };
+    std::string err;
+    int rc = nxi::run_import(in, opt, err);
+    close(kfd);
+    if (tfd >= 0) close(tfd);
+    if (rc != 0) return fail(err);
+    std::string id = build_id(data_dir + "/exefs/main");
+    if (id.empty()) return fail("the import wrote no exefs/main");
+    return shaders_step(data_dir, work_dir, jobs, base_name, update_name, id);
+}
+
 }  // namespace
 
 extern "C" {
@@ -162,6 +200,11 @@ JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Importer_run(JNIEnv* env, jclas
                                                               jint jobs) {
     return run(base_fd, jstr(env, base_name), update_fd, jstr(env, update_name), jstr(env, keys), jstr(env, title_keys),
                jstr(env, data_dir), jstr(env, work_dir), jobs);
+}
+
+JNIEXPORT jint JNICALL Java_io_github_nierrecomp_Importer_retranslate(JNIEnv* env, jclass, jstring data_dir,
+                                                                      jstring work_dir, jint jobs) {
+    return retranslate(jstr(env, data_dir), jstr(env, work_dir), jobs);
 }
 
 JNIEXPORT jintArray JNICALL Java_io_github_nierrecomp_Importer_progress(JNIEnv* env, jclass) {

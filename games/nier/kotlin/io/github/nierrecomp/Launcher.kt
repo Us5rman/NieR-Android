@@ -314,6 +314,7 @@ class Launcher : Activity() {
                 listOf("Activado", "Desactivado"), listOf("On", "Off"))
         opt("NX_DEBUG", "Modo depuración", "Debug mode", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
         opt("NX_SHOW_FPS", "Contador de FPS", "FPS counter", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
+        opt("NX_STAT_ALL", "› Mostrar todo", "› Show everything", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
         opt("NX_STAT_FRAMETIME", "› Tiempo de fotograma", "› Frame time", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
         opt("NX_STAT_GPU", "› Uso de GPU", "› GPU usage", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
         opt("NX_STAT_CPU", "› Uso de CPU", "› CPU usage", listOf("off", "avg", "sep", "little", "big", "prime"),
@@ -354,7 +355,7 @@ class Launcher : Activity() {
 
     private fun option(key: String): Option = options.first { it.key == key }
 
-    private val statKeys = listOf("NX_STAT_FRAMETIME", "NX_STAT_GPU", "NX_STAT_CPU", "NX_STAT_RAM", "NX_STAT_APP", "NX_STAT_VRAM",
+    private val statKeys = listOf("NX_STAT_ALL", "NX_STAT_FRAMETIME", "NX_STAT_GPU", "NX_STAT_CPU", "NX_STAT_RAM", "NX_STAT_APP", "NX_STAT_VRAM",
             "NX_STAT_SIZE")
 
     private fun optionRow(parent: LinearLayout, key: String) {

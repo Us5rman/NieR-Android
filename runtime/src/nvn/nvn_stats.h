@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -142,7 +143,48 @@ inline int app_mb_read() {
     return 0;
 }
 
+inline std::atomic<uint64_t> g_alloc_bytes{0};
+inline std::mutex g_alloc_mu;
+inline std::unordered_map<VkDeviceMemory, uint64_t>& alloc_map() {
+    static std::unordered_map<VkDeviceMemory, uint64_t> m;
+    return m;
+}
+inline PFN_vkAllocateMemory g_real_alloc = nullptr;
+inline PFN_vkFreeMemory g_real_free = nullptr;
+
+inline VkResult VKAPI_CALL counted_alloc(VkDevice d, const VkMemoryAllocateInfo* ai, const VkAllocationCallbacks* cb,
+                                         VkDeviceMemory* m) {
+    VkResult r = g_real_alloc(d, ai, cb, m);
+    if (r == VK_SUCCESS && ai && m && *m) {
+        std::lock_guard<std::mutex> lock(g_alloc_mu);
+        alloc_map()[*m] = ai->allocationSize;
+        g_alloc_bytes += ai->allocationSize;
+    }
+    return r;
+}
+
+inline void VKAPI_CALL counted_free(VkDevice d, VkDeviceMemory m, const VkAllocationCallbacks* cb) {
+    if (m) {
+        std::lock_guard<std::mutex> lock(g_alloc_mu);
+        auto it = alloc_map().find(m);
+        if (it != alloc_map().end()) {
+            g_alloc_bytes -= it->second;
+            alloc_map().erase(it);
+        }
+    }
+    g_real_free(d, m, cb);
+}
+
+inline void hook_memory() {
+    if (g_real_alloc || !p_vkAllocateMemory || !p_vkFreeMemory) return;
+    g_real_alloc = p_vkAllocateMemory;
+    g_real_free = p_vkFreeMemory;
+    p_vkAllocateMemory = counted_alloc;
+    p_vkFreeMemory = counted_free;
+}
+
 inline int vram_read(State& s) {
+    if (g_real_alloc) return int(std::min<uint64_t>(g_alloc_bytes.load() >> 20, 99999));
     if (!s.budget || !s.physical || !p_vkGetPhysicalDeviceMemoryProperties2) return -1;
     VkPhysicalDeviceMemoryBudgetPropertiesEXT b{};
     b.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT;
@@ -322,10 +364,15 @@ inline size_t emit_overlay(nx::plat::OverlayShape* shapes, size_t count, size_t 
         return !e.empty() && e[0] == '1';
     };
     const bool fps_on = flag("NX_SHOW_FPS");
-    const bool gpu = fps_on && flag("NX_STAT_GPU"), vram = fps_on && flag("NX_STAT_VRAM"),
-               ram = fps_on && flag("NX_STAT_RAM"), app = fps_on && flag("NX_STAT_APP"),
-               frame_time = fps_on && flag("NX_STAT_FRAMETIME");
-    const std::string mode = fps_on ? nx::plat::live_env("NX_STAT_CPU") : std::string();
+    const bool all = fps_on && flag("NX_STAT_ALL");
+    const bool gpu = fps_on && (all || flag("NX_STAT_GPU"));
+    const bool show_vram = fps_on && (all || flag("NX_STAT_VRAM"));
+    const bool ram = fps_on && (all || flag("NX_STAT_RAM"));
+    const bool app = fps_on && (all || flag("NX_STAT_APP"));
+    const bool frame_time = fps_on && (all || flag("NX_STAT_FRAMETIME"));
+    const bool vram = show_vram || app;
+    std::string mode = fps_on ? nx::plat::live_env("NX_STAT_CPU") : std::string();
+    if (all && mode != "sep" && mode != "little" && mode != "big" && mode != "prime") mode = "avg";
     const bool cpu = mode == "avg" || mode == "sep" || mode == "little" || mode == "big" || mode == "prime";
     s.gpu_on.store(gpu, std::memory_order_relaxed);
     if (!fps_on) return count;
@@ -357,8 +404,13 @@ inline size_t emit_overlay(nx::plat::OverlayShape* shapes, size_t count, size_t 
         }
     }
     if (ram) lines.push_back({" RAM " + num(s.ram_pct) + "% ", s.ram_pct < 75 ? 1 : s.ram_pct < 90 ? 2 : 3});
-    if (app) lines.push_back({" APP " + num(s.app_mb) + "M ", 0});
-    if (vram && s.vram_mb >= 0) lines.push_back({" VRAM " + num(s.vram_mb) + "M ", 0});
+    if (app) {
+        std::string l = " APP " + num(s.app_mb) + "M";
+        if (s.vram_mb >= 0) l += " VRAM " + num(s.vram_mb) + "M";
+        lines.push_back({l + " ", 0});
+    } else if (show_vram && s.vram_mb >= 0) {
+        lines.push_back({" VRAM " + num(s.vram_mb) + "M ", 0});
+    }
 
     const std::string size = nx::plat::live_env("NX_STAT_SIZE");
     const float per_height = size == "s" ? 0.0028f : size == "l" ? 0.0048f : 0.0036f;
