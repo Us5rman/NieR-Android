@@ -906,7 +906,10 @@ uint64_t picture_latency_ns() { return g_picture_latency.load(std::memory_order_
 
 void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
     plat::perf_hint_thread();  // the thread that presents takes part in the frame (perf_hint.cpp)
+    static uint64_t lock_ns = 0, acquire_ns = 0, present_n = 0;
+    const uint64_t lock_from = plat::monotonic_ns();
     std::lock_guard lk(g_gpu);
+    lock_ns += plat::monotonic_ns() - lock_from;
     PresentTimer timer;
     drain_objects();  // under the GPU lock, as in gpu_submit
     if (!init()) return;
@@ -925,7 +928,14 @@ void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
     if (!g_swapchain && !make_swapchain()) return;
     uint32_t index = 0;
     VkSemaphore acquired = async_gpu() ? frame_acquire_semaphore() : g_acquired;
+    const uint64_t acquire_from = plat::monotonic_ns();
     VkResult r = p_vkAcquireNextImageKHR(g_device, g_swapchain, UINT64_MAX, acquired, VK_NULL_HANDLE, &index);
+    acquire_ns += plat::monotonic_ns() - acquire_from;
+    if (++present_n % 120 == 0) {
+        log("nvn/vk: per present over 120: waited %.2f ms for the GPU lock, %.2f ms in vkAcquireNextImageKHR",
+            double(lock_ns) / 1e6 / 120.0, double(acquire_ns) / 1e6 / 120.0);
+        lock_ns = acquire_ns = 0;
+    }
     if (r == VK_ERROR_OUT_OF_DATE_KHR) {
         make_swapchain();
         return;

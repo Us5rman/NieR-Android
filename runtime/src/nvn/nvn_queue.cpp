@@ -651,7 +651,14 @@ void QueuePresentTexture(CPU& c) {
         // At most two presents queued: the game runs at most two frames ahead of the replay.
         static uint64_t queued[2] = {};
         static int next_slot = 0;
+        static uint64_t wait_ns = 0, wait_n = 0;
+        const uint64_t wait_from = plat::monotonic_ns();
         worker_wait(queued[next_slot]);
+        wait_ns += plat::monotonic_ns() - wait_from;
+        if (++wait_n % 120 == 0) {
+            log("nvn: the game waited %.2f ms per frame for the present worker", double(wait_ns) / 1e6 / 120.0);
+            wait_ns = 0;
+        }
         if (int(c.x[2]) >= 0 && size_t(c.x[2]) < w->textures.size()) {
             uint64_t texture = w->textures[size_t(c.x[2])];
             std::array<int32_t, 4> crop{w->crop[0], w->crop[1], w->crop[2], w->crop[3]};
