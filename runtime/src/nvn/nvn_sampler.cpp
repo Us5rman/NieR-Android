@@ -69,9 +69,27 @@ VkSampler sampler_for(const SamplerInfo& s, bool shadow, bool biased) {
     }();
     ci.maxAnisotropy = std::min(s.max_anisotropy, aniso_cap);
     ci.anisotropyEnable = ci.maxAnisotropy > 1.0f;
+    // NX_SHADOW_CMP=always|never|inv|le|ge (bisecting the lighting): always = every shadow lookup says 1, never = 0,
+    // inv = the game's compare op reversed, le / ge = forced op. Unset: the game's op, as before.
+    static const char* cmp_env = std::getenv("NX_SHADOW_CMP");
     const bool compare = shadow;
     ci.compareEnable = compare;
     ci.compareOp = compare ? vk_compare(s.compare_func) : VK_COMPARE_OP_ALWAYS;
+    if (compare && cmp_env) {
+        if (!std::strcmp(cmp_env, "always")) ci.compareOp = VK_COMPARE_OP_ALWAYS;
+        else if (!std::strcmp(cmp_env, "never")) ci.compareOp = VK_COMPARE_OP_NEVER;
+        else if (!std::strcmp(cmp_env, "le")) ci.compareOp = VK_COMPARE_OP_LESS_OR_EQUAL;
+        else if (!std::strcmp(cmp_env, "ge")) ci.compareOp = VK_COMPARE_OP_GREATER_OR_EQUAL;
+        else if (!std::strcmp(cmp_env, "inv")) {
+            switch (ci.compareOp) {
+                case VK_COMPARE_OP_LESS: ci.compareOp = VK_COMPARE_OP_GREATER_OR_EQUAL; break;
+                case VK_COMPARE_OP_LESS_OR_EQUAL: ci.compareOp = VK_COMPARE_OP_GREATER; break;
+                case VK_COMPARE_OP_GREATER: ci.compareOp = VK_COMPARE_OP_LESS_OR_EQUAL; break;
+                case VK_COMPARE_OP_GREATER_OR_EQUAL: ci.compareOp = VK_COMPARE_OP_LESS; break;
+                default: break;
+            }
+        }
+    }
     bool white = s.border[3] > 0.5f && s.border[0] > 0.5f;
     ci.borderColor = white ? VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE
                      : s.border[3] > 0.5f ? VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK
