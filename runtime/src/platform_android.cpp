@@ -57,6 +57,9 @@
 #define MAP_FIXED_NOREPLACE 0x100000
 #endif
 
+// Quit Game ends the process, so the launcher is handed to a helper process first (defined with the activity, below).
+void nx_start_launcher();
+
 namespace nx {
 void boot();
 }
@@ -121,7 +124,10 @@ void start_thread(ThreadFn fn, void* arg, size_t stack_size) {
 }
 
 void exit_thread() { pthread_exit(nullptr); }
-void exit_process(int code) { _exit(code); }
+void exit_process(int code) {
+    if (code == 0) nx_start_launcher();
+    _exit(code);
+}
 
 void sleep_ns(int64_t ns) {
     timespec ts{time_t(ns / 1000000000), long(ns % 1000000000)};
@@ -654,6 +660,18 @@ void request_immersive() {
 }
 
 }  // namespace
+
+// GameActivity.quitToLauncher: a helper process ends this one and starts the launcher in a fresh process.
+void nx_start_launcher() {
+    if (!g_activity || !g_activity->vm) return;
+    JNIEnv* env = nullptr;
+    if (g_activity->vm->AttachCurrentThread(&env, nullptr) != JNI_OK || !env) return;
+    jclass actc = env->GetObjectClass(g_activity->clazz);
+    jmethodID quit = actc ? env->GetStaticMethodID(actc, "quitToLauncher", "(Landroid/app/Activity;)V") : nullptr;
+    if (quit) env->CallStaticVoidMethod(actc, quit, g_activity->clazz);
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    nx::plat::sleep_ns(400000000);  // the helper takes it from here; if it does not, the process still ends
+}
 
 // Frames presented so far, for the launcher's FPS counter (GameActivity.nativeFrames, in the game's own process).
 extern "C" JNIEXPORT jlong JNICALL Java_io_github_belmantegu_wonderrecomp_GameActivity_nativeFrames(JNIEnv*, jclass) {

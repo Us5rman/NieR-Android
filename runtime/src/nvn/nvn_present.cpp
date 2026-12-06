@@ -19,6 +19,7 @@
 #include "platform.h"
 #include "touch_layout.h"
 
+#include "nvn_impact.h"
 #include "nvn_stats.h"
 namespace nx::nvn {
 
@@ -469,7 +470,19 @@ bool present_pass_record(VkCommandBuffer cb, GpuImage& src, const int32_t* crop,
         uint32_t label = (plat::kGlyphDigit0 + v / 10) | (plat::kGlyphDigit0 + v % 10) << 5;
         shapes[count++] = {0.20f, 0.05f, 0.035f, 0.0f, label};
     }
+    const size_t before_hud = count;
     count = hud::emit_overlay(shapes, count, kOverlayMax, tw / th, vk_device());
+    if (impact::debug_mode()) {
+        static uint64_t said = 0;
+        const uint64_t now = plat::monotonic_ns();
+        if (now - said > 5'000'000'000ull) {
+            said = now;
+            log("nvn/vk: overlay: %zu shapes (%zu of them stats), pipeline %s, NX_STAT_GPU=%s VRAM=%s RAM=%s APP=%s CPU=%s",
+                count, count - before_hud, g.overlay ? "ready" : "MISSING", plat::live_env("NX_STAT_GPU").c_str(),
+                plat::live_env("NX_STAT_VRAM").c_str(), plat::live_env("NX_STAT_RAM").c_str(),
+                plat::live_env("NX_STAT_APP").c_str(), plat::live_env("NX_STAT_CPU").c_str());
+        }
+    }
     auto* dst = reinterpret_cast<float*>(ubo.ptr);
     for (size_t k = 0; k < count; k++)
         dst[4 * k] = shapes[k].x, dst[4 * k + 1] = shapes[k].y, dst[4 * k + 2] = shapes[k].r,

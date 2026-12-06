@@ -1,7 +1,9 @@
 package io.github.nierrecomp;
 
+import android.app.Activity;
 import android.app.NativeActivity;
 import android.content.Intent;
+import android.os.Process;
 
 public class GameActivity extends NativeActivity {
     static native void nativeSetting(String key, String value);
@@ -11,6 +13,14 @@ public class GameActivity extends NativeActivity {
             nativeSetting(key, value);
         } catch (UnsatisfiedLinkError e) {
         }
+    }
+
+    // Quit game: back to the launcher, not to Android's home screen. The game cannot start twice in one process, so
+    // a helper process (RestartActivity) ends this one first.
+    static void quitToLauncher(Activity from) {
+        Intent launcher = new Intent(from, Launcher.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        from.startActivity(new Intent(from, RestartActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra("next", launcher).putExtra("pid", Process.myPid()));
     }
 
     @Override

@@ -5,8 +5,6 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Process;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -132,13 +130,7 @@ public class GameMenu extends Activity {
         section(t("Juego", "Game"));
         button(t("Salir del juego", "Quit game"), new Runnable() {
             @Override
-            public void run() {
-                finishAffinity();
-                new Handler().postDelayed(new Runnable() {
-                    @Override
-                    public void run() { Process.killProcess(Process.myPid()); }
-                }, 250);
-            }
+            public void run() { GameActivity.quitToLauncher(GameMenu.this); }
         });
     }
 
