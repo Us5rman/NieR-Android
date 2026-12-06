@@ -41,6 +41,8 @@ const uint8_t* guest_bytes(uint64_t gpu) {
 
 using namespace replay;
 
+bool snap_draw_wanted();  // NX_SNAP_DRAWS_IN_PASS (with NX_SNAP_PASSES, below)
+
 namespace {
 
 bool g_rendering = false;
@@ -1007,7 +1009,8 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
         }
     }
     if (snap_once_left > 0 && fs && snap_once.find(fs->hash) != std::string::npos) snap_by_fs = true, snap_once_left--;
-    if ((snap_by_fs || snap_follow(t, vs, fs, g_textures.handles) || debug_snap_wanted(g_stats.done)) && t.color_count && t.colors[0])
+    if ((snap_by_fs || snap_follow(t, vs, fs, g_textures.handles) || debug_snap_wanted(g_stats.done) || snap_draw_wanted()) &&
+        t.color_count && t.colors[0])
         if (GpuImage* snap = image_of(t.colors[0])) draw_end_rendering(cb, 6), debug_snapshot(cb, *snap, g_stats.done);
     // NX_DUMP_ON_TARGET=<hex NVNtexture*>: every NX_DUMP_FRAMES-th draw into it asks for NX_DUMP_TEXTURES to be read
     // back right after this submit (before later frames change them).
@@ -1195,22 +1198,32 @@ void draw_log_stats() {
 // NX_SNAP_PASSES=<N>: from the first presented frame >= N, then every N frames, every colour target of 640 pixels
 // wide or more of every render pass is snapshotted when the pass ends (frames/00000_d<ring><pass><slot>.ppm). The
 // files of the last two captures are kept (ring 0 and 1, overwritten in turn); the log lines "snap_pass" map each file
-// to its capture, pass, slot, size and format. Shows at which pass something turns black.
-static void snap_passes_end(VkCommandBuffer cb) {
+// to its capture, pass, slot, size and format, and the draw the pass ended after. Shows at which pass something turns
+// black.
+// NX_SNAP_DRAWS_IN_PASS=<pass>,<every> (with NX_SNAP_PASSES): in the capture frame, target 0 of that pass is also
+// snapshotted after every <every>-th draw of it, at most 40 (frames/00000_<draw hex>.ppm, named in the log). Shows
+// which draw of the pass darkens something. NX_SNAP_CROP=0,0,0.5,0.5 keeps the images small.
+static uint64_t g_sp_frame = UINT64_MAX;  // the frame being captured
+static uint32_t g_sp_pass_no = 0, g_sp_draws = 0, g_sp_draw_snaps = 0;
+
+static void snap_passes_end(VkCommandBuffer cb, int reason) {
+    if (reason == 6) return;  // a snapshot's own split of the pass, not the end of one
     static const char* env = std::getenv("NX_SNAP_PASSES");
     if (!env || !env[0]) return;
     static const uint64_t every = std::strtoull(env, nullptr, 10);
     if (!every) return;
     static uint64_t next_at = every, current = UINT64_MAX;
-    static uint32_t captures = 0, ring = 0, pass_no = 0, taken = 0;
+    static uint32_t captures = 0, ring = 0, taken = 0;
     const uint64_t f = g_frame.load();
     if (f != current) {
         if (f < next_at) return;
         current = f, next_at = f + every;
-        ring = captures++ & 1, pass_no = 0, taken = 0;
+        ring = captures++ & 1, taken = 0;
+        g_sp_frame = f, g_sp_pass_no = 0, g_sp_draws = 0, g_sp_draw_snaps = 0;
         log("snap_pass: capture %u of frame %llu, ring %u", captures, (unsigned long long)f, ring);
     }
-    const uint32_t pass = pass_no++;
+    const uint32_t pass = g_sp_pass_no++;
+    g_sp_draws = 0;
     for (uint32_t k = 0; k < g_pass.color_count && k < 8; k++) {
         GpuImage* img = g_pass_images[k];
         if (!img || !img->image || taken >= 64 || img->width < 640) continue;
@@ -1220,11 +1233,31 @@ static void snap_passes_end(VkCommandBuffer cb) {
             continue;
         const uint64_t tag = 0xD0000000ull + uint64_t(ring) * 0x100000 + uint64_t(pass) * 16 + k;
         taken++;
-        log("snap_pass: capture %u ring %u pass %u slot %u -> frames/00000_%llx.ppm: %ux%u vkfmt %d", captures, ring,
-            pass, k, (unsigned long long)tag, img->width, img->height, int(fm));
+        log("snap_pass: capture %u ring %u pass %u slot %u -> frames/00000_%llx.ppm: %ux%u vkfmt %d, ended after draw %llu",
+            captures, ring, pass, k, (unsigned long long)tag, img->width, img->height, int(fm),
+            (unsigned long long)g_stats.done);
         g_snap_layer = 0, g_snap_level = 0;
         debug_snapshot(cb, *img, tag);
     }
+}
+
+// Called for every draw (nvn_draw.cpp): true when this draw's target 0 is to be snapshotted after it.
+bool snap_draw_wanted() {
+    static const char* env = std::getenv("NX_SNAP_DRAWS_IN_PASS");
+    if (!env || !env[0] || g_sp_frame != g_frame.load()) return false;
+    static unsigned want = ~0u, every = 8;
+    static bool parsed = false;
+    if (!parsed) {
+        parsed = true;
+        unsigned a = 0, b = 8;
+        if (std::sscanf(env, "%u,%u", &a, &b) >= 1) want = a, every = b ? b : 1;
+    }
+    if (g_sp_pass_no != want) return false;
+    if ((g_sp_draws++ % every) != 0 || g_sp_draw_snaps >= 40) return false;
+    g_sp_draw_snaps++;
+    log("snap_pass: draw snapshot in pass %u: draw %llu -> frames/00000_%llx.ppm", g_sp_pass_no,
+        (unsigned long long)g_stats.done, (unsigned long long)g_stats.done);
+    return true;
 }
 
 void pass_end_only(VkCommandBuffer cb, int reason) {
@@ -1261,7 +1294,7 @@ void pass_end_only(VkCommandBuffer cb, int reason) {
     for (uint32_t k = 0; k < 9; k++)  // this pass's targets only (the other slots may name freed images)
         if ((k < g_pass.color_count || (k == 8 && g_pass.depth)) && g_pass_images[k])
             g_pass_images[k]->rendered_at = g_pass_serial;
-    snap_passes_end(cb);  // NX_SNAP_PASSES
+    snap_passes_end(cb, reason);  // NX_SNAP_PASSES
     gpu_profile_mark(cb, "outside passes (clears, uploads, copies)");
 }
 void draw_end_rendering(VkCommandBuffer cb, int reason) {  // and the pending clears (nvn_clears.cpp)
