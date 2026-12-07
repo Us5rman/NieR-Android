@@ -30,7 +30,7 @@ public class GameMenu extends Activity {
 
     static final String[] LIVE_KEYS = {"NX_TOUCH_SHOW", "NX_TOUCH_HIDE", "NX_TOUCH_SIZE", "NX_TOUCH_OPACITY",
             "NX_STICK_SENSITIVITY", "NX_CAMERA_SENSITIVITY", "NX_TOUCH_LAYOUT", "NX_TOUCH_MIRROR", "NX_SHADOWS",
-            "NX_DISABLE_BLOOM", "NX_MIN_RENDERER", "NX_SHOW_FPS", "NX_STAT_ALL", "NX_STAT_FRAMETIME", "NX_STAT_GPU", "NX_STAT_CPU",
+            "NX_DISABLE_BLOOM", "NX_MIN_RENDERER", "NX_FPS_RENDERED", "NX_FPS_SHOWN", "NX_STAT_ALL", "NX_STAT_FRAMETIME", "NX_STAT_GPU", "NX_STAT_CPU",
             "NX_STAT_RAM", "NX_STAT_APP", "NX_STAT_VRAM", "NX_STAT_SIZE"};
 
     Map<String, String> config;
@@ -125,10 +125,12 @@ public class GameMenu extends Activity {
                 new String[] {t("Desactivado", "Off"), t("Activado", "On")});
         cycle(t("Minimizar renderizador", "Minimize Renderer"), "NX_MIN_RENDERER", "0", new String[] {"0", "2", "4", "1"},
                 new String[] {t("Desactivado", "Off"), t("1 de cada 2", "Every 2nd frame"), t("1 de cada 4", "Every 4th frame"),
-                        t("Nunca (negro)", "Never (black)")});
-        cycle(t("Contador de FPS", "FPS counter"), "NX_SHOW_FPS", "0", new String[] {"0", "1"},
+                        t("Como el menú", "Like the menu")});
+        cycle(t("FPS renderizados (R)", "Rendered FPS (R)"), "NX_FPS_RENDERED", "0", new String[] {"0", "1"},
                 new String[] {t("Desactivado", "Off"), t("Activado", "On")});
-        if ("1".equals(config.get("NX_SHOW_FPS"))) {
+        cycle(t("FPS mostrados (S)", "Shown FPS (S)"), "NX_FPS_SHOWN", "0", new String[] {"0", "1"},
+                new String[] {t("Desactivado", "Off"), t("Activado", "On")});
+        if ("1".equals(config.get("NX_FPS_RENDERED")) || "1".equals(config.get("NX_FPS_SHOWN"))) {
             String[] flags = {"0", "1"};
             String[] flagLabels = {t("Desactivado", "Off"), t("Activado", "On")};
             cycle(t("› Mostrar todo", "› Show everything"), "NX_STAT_ALL", "0", flags, flagLabels);
@@ -159,7 +161,7 @@ public class GameMenu extends Activity {
         config.put(key, value);
         GameActivity.apply(key, value);
         Launcher.writeConfig(configFile(), config);
-        if (key.equals("NX_SHOW_FPS")) build();
+        if (key.equals("NX_FPS_RENDERED") || key.equals("NX_FPS_SHOWN")) build();
         for (Runnable r : refreshers) r.run();
     }
 
