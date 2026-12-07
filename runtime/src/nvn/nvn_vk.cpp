@@ -904,6 +904,19 @@ void present_headless(uint64_t texture) {
 
 uint64_t picture_latency_ns() { return g_picture_latency.load(std::memory_order_relaxed); }
 
+// NX_MIN_RENDERER=1 (Display page, or the in-game menu live): the present is skipped on every frame, as it is while the
+// side menu is open, but the window is not marked minimized: the game, the audio and the touch input keep running.
+static bool renderer_minimized() {
+    static std::atomic<uint32_t> seen{0};
+    static std::atomic<bool> on{false};
+    const uint32_t v = plat::live_version();
+    if (seen.load(std::memory_order_acquire) != v) {
+        on.store(plat::live_env("NX_MIN_RENDERER") == "1", std::memory_order_relaxed);
+        seen.store(v, std::memory_order_release);
+    }
+    return on.load(std::memory_order_relaxed);
+}
+
 void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
     plat::perf_hint_thread();  // the thread that presents takes part in the frame (perf_hint.cpp)
     const uint64_t pt_start = plat::monotonic_ns();
@@ -914,7 +927,7 @@ void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
     if (!init()) return;
     if (!async_gpu() || pipelined()) free_retired_images(async_gpu() ? frame_completed() : UINT64_MAX);
     if (plat::headless()) return present_headless(texture);
-    if (plat::window_minimized()) return;
+    if (plat::window_minimized() || renderer_minimized()) return;  // NX_MIN_RENDERER: as with the menu open, only the present
     if (plat::window_generation() != g_window_gen) {  // Android: a new window after home or the lock screen
         if (async_gpu()) frame_wait_all();
         p_vkDeviceWaitIdle(g_device);
@@ -1007,7 +1020,10 @@ void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
     }
     r = p_vkQueuePresentKHR(g_queue, &pi);
     const uint64_t pt_pres1 = plat::monotonic_ns();
-    if (g_past_timing && origin_ns && r >= 0) {  // the pictures that reached the screen since the last present
+    // The query goes through the compositor: every 8th present feeds the (smoothed) A/V sync just as well. The 64-entry
+    // origin table holds the ids of 8 presents x 16 entries with room to spare, so no picture is lost.
+    static uint32_t timing_tick = 0;
+    if (g_past_timing && origin_ns && r >= 0 && (++timing_tick & 7) == 0) {  // the pictures that reached the screen
         VkPastPresentationTimingGOOGLE past[16];
         uint32_t n = 16;
         if (g_past_timing(g_device, g_swapchain, &n, past) >= 0)

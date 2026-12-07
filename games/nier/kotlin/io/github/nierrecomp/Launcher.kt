@@ -314,6 +314,8 @@ class Launcher : Activity() {
         // take other effects with the bloom. Bloom stays on unless the player turns it off.
         opt("NX_DISABLE_BLOOM", "Bloom", "Bloom", onOff,
                 listOf("Activado", "Desactivado"), listOf("On", "Off"))
+        opt("NX_MIN_RENDERER", "Minimizar renderizador", "Minimize Renderer", onOff,
+                listOf("Desactivado", "Activado"), listOf("Off", "On"))
         opt("NX_DEBUG", "Modo depuración", "Debug mode", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
         opt("NX_SHOW_FPS", "Contador de FPS", "FPS counter", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
         opt("NX_STAT_ALL", "› Mostrar todo", "› Show everything", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
@@ -509,7 +511,7 @@ class Launcher : Activity() {
             "game" -> pageGame()
             "display" -> {
                 for (k in listOf("RESOLUTION", "NX_STRETCH", "GRAPHICS", "NX_FPS_CAP", "NX_SHADOWS",
-                        "NX_NIER_MIN_SCALE", "NX_DISABLE_BLOOM", "NX_SHOW_FPS")) optionRow(content, k)
+                        "NX_NIER_MIN_SCALE", "NX_DISABLE_BLOOM", "NX_MIN_RENDERER", "NX_SHOW_FPS")) optionRow(content, k)
                 if (option("NX_SHOW_FPS").pick == 1) for (k in statKeys) optionRow(content, k)
                 for (k in listOf("NX_UPLOAD_RING_MB", "NX_BCN_LAYER")) optionRow(content, k)
             }

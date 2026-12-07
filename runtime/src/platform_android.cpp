@@ -328,7 +328,19 @@ uint64_t window_generation() { return g_window_gen; }
 
 ANativeWindow* android_window() { return g_window.load(); }  // platform_android.h
 
-bool window_minimized() { return !g_visible || !g_window || live_env("NX_MENU_OPEN") == "1"; }
+bool window_minimized() {
+    if (!g_visible || !g_window) return true;
+    // NX_MENU_OPEN is looked up only when a setting changed (live_version), not by a locked map lookup and a string
+    // copy on every call (once per present, and by the watchdog threads).
+    static std::atomic<uint32_t> seen{0};
+    static std::atomic<bool> menu_open{false};
+    const uint32_t v = live_version();
+    if (seen.load(std::memory_order_acquire) != v) {
+        menu_open.store(live_env("NX_MENU_OPEN") == "1", std::memory_order_relaxed);
+        seen.store(v, std::memory_order_release);
+    }
+    return menu_open.load(std::memory_order_relaxed);
+}
 
 void screen_size(uint32_t& w, uint32_t& h) {
     ANativeWindow* win = static_cast<ANativeWindow*>(create_window());

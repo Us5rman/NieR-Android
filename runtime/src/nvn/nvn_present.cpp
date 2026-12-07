@@ -450,8 +450,10 @@ bool present_pass_record(VkCommandBuffer cb, GpuImage& src, const int32_t* crop,
     bool sideways = r == 1 || r == 3;
     float tw = float(sideways ? g.extent.height : g.extent.width), th = float(sideways ? g.extent.width : g.extent.height);
     float bw = 1.0f, bh = 1.0f;
-    const char* stretch_env = std::getenv("NX_STRETCH");
-    bool stretch = stretch_env && (stretch_env[0] == '1' || std::strcmp(stretch_env, "true") == 0);
+    static const bool stretch = [] {
+        const char* e = std::getenv("NX_STRETCH");
+        return e && (e[0] == '1' || std::strcmp(e, "true") == 0);
+    }();
     if (stretch) {
         p.box[0] = 0.0f, p.box[1] = 0.0f, p.box[2] = 1.0f, p.box[3] = 1.0f;
     } else {

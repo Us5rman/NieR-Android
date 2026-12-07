@@ -30,7 +30,7 @@ public class GameMenu extends Activity {
 
     static final String[] LIVE_KEYS = {"NX_TOUCH_SHOW", "NX_TOUCH_HIDE", "NX_TOUCH_SIZE", "NX_TOUCH_OPACITY",
             "NX_STICK_SENSITIVITY", "NX_CAMERA_SENSITIVITY", "NX_TOUCH_LAYOUT", "NX_TOUCH_MIRROR", "NX_SHADOWS",
-            "NX_DISABLE_BLOOM", "NX_SHOW_FPS", "NX_STAT_ALL", "NX_STAT_FRAMETIME", "NX_STAT_GPU", "NX_STAT_CPU",
+            "NX_DISABLE_BLOOM", "NX_MIN_RENDERER", "NX_SHOW_FPS", "NX_STAT_ALL", "NX_STAT_FRAMETIME", "NX_STAT_GPU", "NX_STAT_CPU",
             "NX_STAT_RAM", "NX_STAT_APP", "NX_STAT_VRAM", "NX_STAT_SIZE"};
 
     Map<String, String> config;
@@ -122,6 +122,8 @@ public class GameMenu extends Activity {
         cycle(t("Sombras", "Shadows"), "NX_SHADOWS", "1", new String[] {"0", "1"},
                 new String[] {t("Desactivadas", "Off"), t("Activadas", "On")});
         cycle(t("Bloom", "Bloom"), "NX_DISABLE_BLOOM", "0", new String[] {"1", "0"},
+                new String[] {t("Desactivado", "Off"), t("Activado", "On")});
+        cycle(t("Minimizar renderizador", "Minimize Renderer"), "NX_MIN_RENDERER", "0", new String[] {"0", "1"},
                 new String[] {t("Desactivado", "Off"), t("Activado", "On")});
         cycle(t("Contador de FPS", "FPS counter"), "NX_SHOW_FPS", "0", new String[] {"0", "1"},
                 new String[] {t("Desactivado", "Off"), t("Activado", "On")});
