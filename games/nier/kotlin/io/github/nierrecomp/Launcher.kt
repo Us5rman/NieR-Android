@@ -315,11 +315,10 @@ class Launcher : Activity() {
         opt("NX_DISABLE_BLOOM", "Bloom", "Bloom", onOff,
                 listOf("Activado", "Desactivado"), listOf("On", "Off"))
         opt("NX_MIN_RENDERER", "Minimizar renderizador", "Minimize Renderer", listOf("0", "2", "4", "1"),
-                listOf("Desactivado", "1 de cada 2 fotogramas", "1 de cada 4 fotogramas", "Como el menú (1 imagen por segundo)"),
-                listOf("Off", "Every 2nd frame", "Every 4th frame", "Like the menu (1 picture per second)"))
+                listOf("Desactivado", "1 de cada 2 fotogramas", "1 de cada 4 fotogramas", "Nunca (pantalla negra)"),
+                listOf("Off", "Every 2nd frame", "Every 4th frame", "Never (black screen)"))
         opt("NX_DEBUG", "Modo depuración", "Debug mode", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
-        opt("NX_FPS_RENDERED", "FPS renderizados (R)", "Rendered FPS (R)", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
-        opt("NX_FPS_SHOWN", "FPS mostrados (S)", "Shown FPS (S)", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
+        opt("NX_SHOW_FPS", "Contador de FPS", "FPS counter", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
         opt("NX_STAT_ALL", "› Mostrar todo", "› Show everything", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
         opt("NX_STAT_FRAMETIME", "› Tiempo de fotograma", "› Frame time", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
         opt("NX_STAT_GPU", "› Uso de GPU", "› GPU usage", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
@@ -371,7 +370,7 @@ class Launcher : Activity() {
             rows.dropdown(parent, o.title(), o.labels(), { o.pick }) { i ->
                 o.pick = i
                 save()
-                if (key == "NX_FPS_RENDERED" || key == "NX_FPS_SHOWN") showPage(page)
+                if (key == "NX_SHOW_FPS") showPage(page)
             }
         }
     }
@@ -513,8 +512,8 @@ class Launcher : Activity() {
             "game" -> pageGame()
             "display" -> {
                 for (k in listOf("RESOLUTION", "NX_STRETCH", "GRAPHICS", "NX_FPS_CAP", "NX_SHADOWS",
-                        "NX_NIER_MIN_SCALE", "NX_DISABLE_BLOOM", "NX_MIN_RENDERER", "NX_FPS_RENDERED", "NX_FPS_SHOWN")) optionRow(content, k)
-                if (option("NX_FPS_RENDERED").pick == 1 || option("NX_FPS_SHOWN").pick == 1) for (k in statKeys) optionRow(content, k)
+                        "NX_NIER_MIN_SCALE", "NX_DISABLE_BLOOM", "NX_MIN_RENDERER", "NX_SHOW_FPS")) optionRow(content, k)
+                if (option("NX_SHOW_FPS").pick == 1) for (k in statKeys) optionRow(content, k)
                 for (k in listOf("NX_UPLOAD_RING_MB", "NX_BCN_LAYER")) optionRow(content, k)
             }
             "controls" -> pageControls()

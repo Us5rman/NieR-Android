@@ -10,7 +10,6 @@
 #include <cstring>
 #include <mutex>
 #include <string>
-#include <dirent.h>
 #include <unistd.h>
 #include <unordered_map>
 #include <vector>
@@ -24,10 +23,6 @@ using namespace nx::vk;
 
 constexpr uint32_t kSlots = 128;
 constexpr int kMaxCores = 8;
-
-// Frames the game finished and handed to gpu_present, shown or not (nvn_vk.cpp): "rendered"; the frames that reach the
-// screen are "shown" (counted by fps_tick, once per overlay).
-inline std::atomic<uint64_t> g_rendered{0};
 
 struct State {
     VkPhysicalDevice physical = VK_NULL_HANDLE;
@@ -49,8 +44,6 @@ struct State {
     int gpu_pct = 0, vram_mb = -1, ram_pct = 0, app_mb = 0, avg_pct = 0;
     int core_pct[kMaxCores] = {};
     int cores = 0;
-    std::unordered_map<int, uint64_t> thread_ticks;  // tid -> utime+stime at the last sample
-    int hot_pct = 0;                                 // the busiest thread of the game, % of one core
 };
 
 inline State& st() {
@@ -259,40 +252,6 @@ inline void gpu_poll(VkDevice d) {
     }
 }
 
-// The busiest thread of the process over the last sample, in % of one core. An average over all cores hides a game
-// that is held back by one thread (15% on eight cores is one thread at 100%).
-inline void sample_threads(State& s, uint64_t wall) {
-    DIR* d = opendir("/proc/self/task");
-    if (!d) return;
-    std::unordered_map<int, uint64_t> now_ticks;
-    uint64_t best = 0;
-    while (dirent* e = readdir(d)) {
-        const int tid = std::atoi(e->d_name);
-        if (tid <= 0) continue;
-        char path[64];
-        std::snprintf(path, sizeof path, "/proc/self/task/%d/stat", tid);
-        FILE* f = std::fopen(path, "r");
-        if (!f) continue;
-        char buf[512];
-        size_t n = std::fread(buf, 1, sizeof buf - 1, f);
-        std::fclose(f);
-        buf[n] = 0;
-        const char* p = std::strrchr(buf, ')');
-        unsigned long ut = 0, sy = 0;
-        if (!p || std::sscanf(p + 1, " %*c %*d %*d %*d %*d %*d %*u %*lu %*lu %*lu %*lu %lu %lu", &ut, &sy) != 2) continue;
-        const uint64_t t = uint64_t(ut) + uint64_t(sy);
-        now_ticks[tid] = t;
-        auto it = s.thread_ticks.find(tid);
-        if (it != s.thread_ticks.end() && t >= it->second) best = std::max<uint64_t>(best, t - it->second);
-    }
-    closedir(d);
-    if (wall && !s.thread_ticks.empty()) {
-        const double secs = double(best) / double(sysconf(_SC_CLK_TCK));
-        s.hot_pct = cap(int(secs / (double(wall) / 1e9) * 100.0 + 0.5), 99);
-    }
-    s.thread_ticks.swap(now_ticks);
-}
-
 inline void sample(bool gpu, bool vram, bool ram, bool app, bool cpu) {
     State& s = st();
     const uint64_t now = now_ns();
@@ -312,7 +271,6 @@ inline void sample(bool gpu, bool vram, bool ram, bool app, bool cpu) {
     }
     if (app) s.app_mb = app_mb_read();
     if (!cpu) return;
-    sample_threads(s, wall);
     uint64_t idle[kMaxCores] = {};
     bool ok = true;
     for (int i = 0; i < s.cores; i++)
@@ -382,23 +340,18 @@ struct Line {
     int tint = 0;
 };
 
-// Over the last second: shown = frames that reached the screen (this is called once per drawn overlay), rendered =
-// frames the game finished (g_rendered, counted in gpu_present even when the present is skipped), and the frame time of
-// the rendered ones.
-inline void fps_tick(int& shown, int& rendered, int& ms10) {
-    static uint64_t t0 = now_ns(), shown_frames = 0, rendered0 = g_rendered.load(std::memory_order_relaxed);
-    static int last_shown = 0, last_rendered = 0, last_ms10 = 0;
+// FPS over the last second and the frame time behind it, counted per present.
+inline void fps_tick(int& fps, int& ms10) {
+    static uint64_t t0 = now_ns(), frames = 0;
+    static int last_fps = 0, last_ms10 = 0;
     const uint64_t now = now_ns();
-    shown_frames++;
+    frames++;
     if (now - t0 >= 1000000000ull) {
-        const double dt = double(now - t0) / 1e9;
-        const uint64_t r = g_rendered.load(std::memory_order_relaxed);
-        last_shown = int(double(shown_frames) / dt + 0.5);
-        last_rendered = int(double(r - rendered0) / dt + 0.5);
-        last_ms10 = r > rendered0 ? int(dt * 1e4 / double(r - rendered0) + 0.5) : 0;
-        shown_frames = 0, rendered0 = r, t0 = now;
+        last_fps = int((double(frames) * 1e9 / double(now - t0)) + 0.5);
+        last_ms10 = int(double(now - t0) / 1e5 / double(frames) + 0.5);
+        frames = 0, t0 = now;
     }
-    shown = last_shown, rendered = last_rendered, ms10 = last_ms10;
+    fps = last_fps, ms10 = last_ms10;
 }
 
 // The stats block, top left, as text on a dark strip: one shape per three glyphs (overlay.frag, stats_text). Cells are
@@ -410,8 +363,7 @@ inline size_t emit_overlay(nx::plat::OverlayShape* shapes, size_t count, size_t 
         std::string e = nx::plat::live_env(k);
         return !e.empty() && e[0] == '1';
     };
-    const bool show_rendered = flag("NX_FPS_RENDERED"), show_shown = flag("NX_FPS_SHOWN");
-    const bool fps_on = show_rendered || show_shown;
+    const bool fps_on = flag("NX_SHOW_FPS");
     const bool all = fps_on && flag("NX_STAT_ALL");
     const bool gpu = fps_on && (all || flag("NX_STAT_GPU"));
     const bool show_vram = fps_on && (all || flag("NX_STAT_VRAM"));
@@ -428,16 +380,12 @@ inline size_t emit_overlay(nx::plat::OverlayShape* shapes, size_t count, size_t 
     sample(gpu, vram, ram, app, cpu);
     const int n = s.cores ? s.cores : kMaxCores;
 
-    int shown = 0, rendered = 0, ms10 = 0;
-    fps_tick(shown, rendered, ms10);
-    auto fps_tint = [](int v) { return v >= 50 ? 1 : v >= 30 ? 2 : 3; };
+    int fps = 0, ms10 = 0;
+    fps_tick(fps, ms10);
+    const int fps_tint = fps >= 50 ? 1 : fps >= 30 ? 2 : 3;
     std::vector<Line> lines;
-    // R = rendered (the game's own frame rate), S = shown (frames that reach the screen).
-    if (show_rendered) lines.push_back({" FPS R " + num(std::min(rendered, 999)) + " ", fps_tint(rendered)});
-    if (show_shown) lines.push_back({" FPS S " + num(std::min(shown, 999)) + " ", fps_tint(shown)});
-    if (frame_time)
-        lines.push_back({" MS " + num(std::min(ms10, 9999) / 10) + "." + num(std::min(ms10, 9999) % 10) + " ",
-                         fps_tint(rendered)});
+    lines.push_back({" FPS " + num(std::min(fps, 999)) + " ", fps_tint});
+    if (frame_time) lines.push_back({" MS " + num(std::min(ms10, 9999) / 10) + "." + num(std::min(ms10, 9999) % 10) + " ", fps_tint});
     if (gpu) lines.push_back({" GPU " + num(s.gpu_pct) + "% ", tint_load(s.gpu_pct)});
     if (cpu) {
         int lo = 0, hi = n - 1;
@@ -447,8 +395,7 @@ inline size_t emit_overlay(nx::plat::OverlayShape* shapes, size_t count, size_t 
         else if (mode == "prime") lo = hi = n - 1;
         if (lo > hi) avg = true;
         if (avg) {
-            // CPU = all cores together, M = the busiest thread of the game (% of one core).
-            lines.push_back({" CPU " + num(s.avg_pct) + "% M " + num(s.hot_pct) + "% ", tint_load(std::max(s.avg_pct, s.hot_pct))});
+            lines.push_back({" CPU " + num(s.avg_pct) + "% ", tint_load(s.avg_pct)});
         } else {
             std::string l = " CPU";
             int worst = 0;

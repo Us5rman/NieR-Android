@@ -904,54 +904,26 @@ void present_headless(uint64_t texture) {
 
 uint64_t picture_latency_ns() { return g_picture_latency.load(std::memory_order_relaxed); }
 
-// NX_MIN_RENDERER (Display page, or the in-game menu live): 0 = off; 2 or 4 = only every n-th frame is presented;
-// 1 = menu-like: the first 60 frames and then one frame per second are presented (the picture is nearly still, as with
-// the side menu open, but the window is never black and the numbers on it keep updating). The window is not marked
-// minimized: the game, the audio and the touch input keep running.
+// NX_MIN_RENDERER (Display page, or the in-game menu live): 0 = off; 1 = the present is skipped on every frame (a black
+// screen: nothing is ever drawn into the window); n = 2 or 4: only every n-th frame is presented. The window is not
+// marked minimized: the game, the audio and the touch input keep running.
 static bool renderer_skips_present() {
     static std::atomic<uint32_t> seen{0};
     static std::atomic<uint32_t> mode{0};
     static std::atomic<uint32_t> frame{0};
-    static std::atomic<uint64_t> last_shown{0};
     const uint32_t v = plat::live_version();
     if (seen.load(std::memory_order_acquire) != v) {
         const std::string e = plat::live_env("NX_MIN_RENDERER");
         mode.store(e.empty() ? 0u : uint32_t(std::strtoul(e.c_str(), nullptr, 10)), std::memory_order_relaxed);
-        frame.store(0, std::memory_order_relaxed);
         seen.store(v, std::memory_order_release);
     }
     const uint32_t m = mode.load(std::memory_order_relaxed);
     if (m == 0) return false;
-    if (m == 1) {
-        const uint64_t now = plat::monotonic_ns();
-        if (frame.fetch_add(1, std::memory_order_relaxed) < 60 || now - last_shown.load(std::memory_order_relaxed) >= 1000000000ull) {
-            last_shown.store(now, std::memory_order_relaxed);
-            return false;
-        }
-        return true;
-    }
+    if (m == 1) return true;
     return (frame.fetch_add(1, std::memory_order_relaxed) % m) != 0;
 }
 
-// Every 5 seconds: the rendered and shown frame rates in the log.
-static void log_rendered_shown() {
-    static uint64_t t0 = 0, rendered0 = 0, shown0 = 0;
-    static std::atomic<uint64_t> shown{0};
-    const uint64_t now = plat::monotonic_ns();
-    if (!t0) t0 = now, rendered0 = hud::g_rendered.load(std::memory_order_relaxed);
-    if (now - t0 < 5000000000ull) return;
-    const double dt = double(now - t0) / 1e9;
-    const uint64_t r = hud::g_rendered.load(std::memory_order_relaxed);
-    log("nvn/vk: rendered %.1f fps over %.1f s (NX_MIN_RENDERER=%s)", double(r - rendered0) / dt, dt,
-        plat::live_env("NX_MIN_RENDERER", "0").c_str());
-    (void)shown0;
-    (void)shown;
-    t0 = now, rendered0 = r;
-}
-
 void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
-    hud::g_rendered.fetch_add(1, std::memory_order_relaxed);  // the game finished a frame (shown or not)
-    log_rendered_shown();
     plat::perf_hint_thread();  // the thread that presents takes part in the frame (perf_hint.cpp)
     const uint64_t pt_start = plat::monotonic_ns();
     std::lock_guard lk(g_gpu);
