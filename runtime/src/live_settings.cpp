@@ -1,7 +1,9 @@
 #include "live_settings.h"
+#include "platform.h"
 
 #include <atomic>
 #include <cstdlib>
+#include <cstring>
 #include <map>
 #include <mutex>
 
@@ -47,7 +49,10 @@ extern "C" JNIEXPORT void JNICALL Java_io_github_nierrecomp_GameActivity_nativeS
     if (!key || !value) return;
     const char* k = env->GetStringUTFChars(key, nullptr);
     const char* v = env->GetStringUTFChars(value, nullptr);
-    if (k && v) nx::plat::live_set(k, v);
+    if (k && v && std::strcmp(k, "NX_LOG") == 0)
+        nx::log("lifecycle: %s", v);
+    else if (k && v)
+        nx::plat::live_set(k, v);
     if (k) env->ReleaseStringUTFChars(key, k);
     if (v) env->ReleaseStringUTFChars(value, v);
 }

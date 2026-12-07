@@ -578,6 +578,7 @@ void on_cmd(android_app* app, int32_t cmd) {
     using namespace nx::plat;
     switch (cmd) {
         case APP_CMD_INIT_WINDOW:
+            nx::log("android: command INIT_WINDOW");
             g_window = app->window;
             g_window_gen++;
             g_visible = true;
@@ -585,19 +586,24 @@ void on_cmd(android_app* app, int32_t cmd) {
             request_immersive();
             break;
         case APP_CMD_TERM_WINDOW:  // the window goes away once this returns
+            nx::log("android: command TERM_WINDOW");
             g_window = nullptr;
             g_visible = false;
             break;
         case APP_CMD_GAINED_FOCUS:
+            nx::log("android: command GAINED_FOCUS");
             g_visible = g_window != nullptr;
             request_immersive();  // bars shown by a swipe hide again
             break;
         case APP_CMD_LOST_FOCUS:
+            nx::log("android: command LOST_FOCUS");
             break;
         case APP_CMD_PAUSE:  // home, app switcher, screen off: the game holds (no window), so does its sound
+            nx::log("android: command PAUSE: audio paused");
             audio_pause(true);
             break;
         case APP_CMD_RESUME:
+            nx::log("android: command RESUME: audio resumed");
             audio_pause(false);
             break;
     }

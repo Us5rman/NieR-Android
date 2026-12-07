@@ -23,10 +23,33 @@ public class GameActivity extends NativeActivity {
                 .putExtra("next", launcher).putExtra("pid", Process.myPid()));
     }
 
+    static void note(String what) {
+        apply("NX_LOG", what);
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
         apply("NX_MENU_OPEN", "0");
+        note("GameActivity onResume, display " + getWindowManager().getDefaultDisplay().getRefreshRate() + " Hz");
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        note("GameActivity onPause");
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        note("GameActivity onStop");
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean focus) {
+        super.onWindowFocusChanged(focus);
+        note("GameActivity window focus " + focus);
     }
 
     @Override

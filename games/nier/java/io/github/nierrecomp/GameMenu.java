@@ -48,6 +48,7 @@ public class GameMenu extends Activity {
         super.onCreate(state);
         Sfx.INSTANCE.init();
         GameActivity.apply("NX_MENU_OPEN", "1");
+        GameActivity.note("GameMenu onCreate");
         config = Launcher.readConfig(configFile());
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.argb(150, 0, 0, 0));
@@ -271,6 +272,7 @@ public class GameMenu extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        GameActivity.note("GameMenu onResume, display " + getWindowManager().getDefaultDisplay().getRefreshRate() + " Hz");
         config = Launcher.readConfig(configFile());
         for (String k : LIVE_KEYS) {
             String v = config.get(k);
@@ -282,6 +284,7 @@ public class GameMenu extends Activity {
     @Override
     public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);
+        GameActivity.note("GameMenu window focus " + focus);
         if (focus)
             getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                     | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN
@@ -290,8 +293,15 @@ public class GameMenu extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        super.onPause();
+        GameActivity.note("GameMenu onPause");
+    }
+
+    @Override
     protected void onDestroy() {
         super.onDestroy();
+        GameActivity.note("GameMenu onDestroy");
         GameActivity.apply("NX_MENU_OPEN", "0");
     }
 }

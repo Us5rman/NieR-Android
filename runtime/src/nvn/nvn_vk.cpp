@@ -14,7 +14,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
+#include <dirent.h>
 #include <map>
+#include <sched.h>
 #include <set>
 #include <string>
 #include <tuple>
@@ -949,9 +952,100 @@ static void log_rendered_shown() {
     t0 = now, rendered0 = r;
 }
 
+
+static uint64_t probe_clock_ns(clockid_t id) {
+    timespec ts{};
+    clock_gettime(id, &ts);
+    return uint64_t(ts.tv_sec) * 1000000000ull + uint64_t(ts.tv_nsec);
+}
+
+static std::string probe_threads(double wall_s) {
+    static std::map<int, uint64_t> last;
+    static const double tck = double(sysconf(_SC_CLK_TCK) > 0 ? sysconf(_SC_CLK_TCK) : 100);
+    std::vector<std::pair<double, std::string>> rows;
+    DIR* d = opendir("/proc/self/task");
+    if (!d) return "";
+    while (dirent* e = readdir(d)) {
+        const int tid = std::atoi(e->d_name);
+        if (tid <= 0) continue;
+        char path[64];
+        std::snprintf(path, sizeof path, "/proc/self/task/%d/stat", tid);
+        FILE* f = std::fopen(path, "r");
+        if (!f) continue;
+        char buf[1024];
+        const size_t n = std::fread(buf, 1, sizeof buf - 1, f);
+        std::fclose(f);
+        buf[n] = 0;
+        char* lp = std::strchr(buf, '(');
+        char* rp = std::strrchr(buf, ')');
+        if (!lp || !rp || rp < lp) continue;
+        std::string name(lp + 1, size_t(rp - lp - 1));
+        unsigned long ut = 0, st = 0;
+        char state = 0;
+        if (std::sscanf(rp + 2, "%c %*d %*d %*d %*d %*d %*u %*u %*u %*u %*u %lu %lu", &state, &ut, &st) != 3) continue;
+        const uint64_t ticks = ut + st;
+        auto it = last.find(tid);
+        const uint64_t prev = it == last.end() ? ticks : it->second;
+        last[tid] = ticks;
+        const double pct = wall_s > 0 ? 100.0 * double(ticks - prev) / tck / wall_s : 0.0;
+        if (pct >= 1.0) rows.emplace_back(pct, name + "/" + std::to_string(tid));
+    }
+    closedir(d);
+    std::sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    std::string out;
+    for (size_t k = 0; k < rows.size() && k < 9; k++) {
+        char item[96];
+        std::snprintf(item, sizeof item, "%s%s %.0f%%", k ? ", " : "", rows[k].second.c_str(), rows[k].first);
+        out += item;
+    }
+    return out;
+}
+
+static void menu_probe() {
+    if (!impact::enabled()) return;
+    static uint32_t seen = 0;
+    static bool menu = false;
+    static uint64_t t0 = 0, frames = 0, proc0 = 0, thr0 = 0, draws0 = 0;
+    const uint64_t now = plat::monotonic_ns();
+    if (!t0) {
+        t0 = now;
+        proc0 = probe_clock_ns(CLOCK_PROCESS_CPUTIME_ID);
+        thr0 = probe_clock_ns(CLOCK_THREAD_CPUTIME_ID);
+        draws0 = impact::g_draws.load(std::memory_order_relaxed);
+        probe_threads(1.0);
+        return;
+    }
+    bool toggled = false;
+    const uint32_t v = plat::live_version();
+    if (v != seen) {
+        seen = v;
+        const bool m = plat::live_env("NX_MENU_OPEN") == "1";
+        if (m != menu) {
+            menu = m;
+            toggled = true;
+        }
+    }
+    frames++;
+    if (!toggled && now - t0 < 4000000000ull) return;
+    const double wall_s = double(now - t0) / 1e9;
+    const uint64_t proc = probe_clock_ns(CLOCK_PROCESS_CPUTIME_ID), thr = probe_clock_ns(CLOCK_THREAD_CPUTIME_ID);
+    const uint64_t draws = impact::g_draws.load(std::memory_order_relaxed);
+    const uint64_t draws_delta = draws >= draws0 ? draws - draws0 : draws;
+    const double f = frames ? double(frames) : 1.0;
+    log("menu probe (%s): %.1f s, %llu frames, %.1f ms per frame, process cpu %.1f ms per frame (%.0f%% of a core), "
+        "this thread cpu %.1f ms per frame, draws %.0f per frame, menu %d, minimized %d, on cpu %d",
+        toggled ? (menu ? "just before the menu opened" : "just before the menu closed") : (menu ? "menu open" : "menu closed"),
+        wall_s, (unsigned long long)frames, wall_s * 1e3 / f, double(proc - proc0) / 1e6 / f,
+        100.0 * double(proc - proc0) / 1e9 / wall_s, double(thr - thr0) / 1e6 / f, double(draws_delta) / f,
+        int(menu), int(plat::window_minimized()), sched_getcpu());
+    log("menu probe: busiest threads: %s", probe_threads(wall_s).c_str());
+    t0 = now, frames = 0, proc0 = proc, thr0 = thr, draws0 = draws;
+}
+
 void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
     hud::g_rendered.fetch_add(1, std::memory_order_relaxed);  // the game finished a frame (shown or not)
     log_rendered_shown();
+    menu_probe();
     plat::perf_hint_thread();  // the thread that presents takes part in the frame (perf_hint.cpp)
     const uint64_t pt_start = plat::monotonic_ns();
     std::lock_guard lk(g_gpu);
