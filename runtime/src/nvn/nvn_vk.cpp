@@ -906,10 +906,9 @@ uint64_t picture_latency_ns() { return g_picture_latency.load(std::memory_order_
 
 void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
     plat::perf_hint_thread();  // the thread that presents takes part in the frame (perf_hint.cpp)
-    static uint64_t lock_ns = 0, acquire_ns = 0, present_n = 0;
-    const uint64_t lock_from = plat::monotonic_ns();
+    const uint64_t pt_start = plat::monotonic_ns();
     std::lock_guard lk(g_gpu);
-    lock_ns += plat::monotonic_ns() - lock_from;
+    const uint64_t pt_locked = plat::monotonic_ns();
     PresentTimer timer;
     drain_objects();  // under the GPU lock, as in gpu_submit
     if (!init()) return;
@@ -928,14 +927,9 @@ void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
     if (!g_swapchain && !make_swapchain()) return;
     uint32_t index = 0;
     VkSemaphore acquired = async_gpu() ? frame_acquire_semaphore() : g_acquired;
-    const uint64_t acquire_from = plat::monotonic_ns();
+    const uint64_t pt_acq0 = plat::monotonic_ns();
     VkResult r = p_vkAcquireNextImageKHR(g_device, g_swapchain, UINT64_MAX, acquired, VK_NULL_HANDLE, &index);
-    acquire_ns += plat::monotonic_ns() - acquire_from;
-    if (++present_n % 120 == 0) {
-        log("nvn/vk: per present over 120: waited %.2f ms for the GPU lock, %.2f ms in vkAcquireNextImageKHR",
-            double(lock_ns) / 1e6 / 120.0, double(acquire_ns) / 1e6 / 120.0);
-        lock_ns = acquire_ns = 0;
-    }
+    const uint64_t pt_acq1 = plat::monotonic_ns();
     if (r == VK_ERROR_OUT_OF_DATE_KHR) {
         make_swapchain();
         return;
@@ -987,6 +981,7 @@ void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
     bool dump = src && due;
     if (dump) transition(g_cb, *src, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);  // the present pass left it sampled
     dump = dump && frame_dump_record(g_cb, *src);
+    const uint64_t pt_rec1 = plat::monotonic_ns();
     VkSemaphore rendered = async_gpu() ? frame_rendered_semaphore(index) : g_rendered;
     if (async_gpu())  // the blit's fence is not waited for (vkQueuePresentKHR waits on `rendered`); a dumped frame is
         frame_submit(acquired, rendered, {}, dump);
@@ -995,6 +990,7 @@ void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
     if (dump) frame_dump_write(*src, presents);
     if (due) debug_dump_textures(presents);
     debug_hud_dump(presents);  // dump_hud (nvn_debug.cpp): only when a frame was armed
+    const uint64_t pt_sub1 = plat::monotonic_ns();
     VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
     pi.waitSemaphoreCount = 1;
     pi.pWaitSemaphores = &rendered;
@@ -1010,6 +1006,7 @@ void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
         pi.pNext = &times;
     }
     r = p_vkQueuePresentKHR(g_queue, &pi);
+    const uint64_t pt_pres1 = plat::monotonic_ns();
     if (g_past_timing && origin_ns && r >= 0) {  // the pictures that reached the screen since the last present
         VkPastPresentationTimingGOOGLE past[16];
         uint32_t n = 16;
@@ -1022,6 +1019,19 @@ void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
                 const uint64_t old = g_picture_latency.load(std::memory_order_relaxed);
                 g_picture_latency.store(old ? old + (int64_t(l) - int64_t(old)) / 8 : l, std::memory_order_relaxed);
             }
+    }
+    {
+        static uint64_t acc[6] = {}, n = 0;
+        const uint64_t pt_end = plat::monotonic_ns();
+        acc[0] += pt_locked - pt_start, acc[1] += pt_acq1 - pt_acq0, acc[2] += pt_rec1 - pt_acq1;
+        acc[3] += pt_sub1 - pt_rec1, acc[4] += pt_pres1 - pt_sub1, acc[5] += pt_end - pt_pres1;
+        if (++n % 120 == 0) {
+            log("nvn/vk: present parts per frame over 120: GPU lock wait %.2f ms, acquire %.2f, recording %.2f, submit %.2f, "
+                "queue present %.2f, after present %.2f",
+                double(acc[0]) / 1e6 / 120, double(acc[1]) / 1e6 / 120, double(acc[2]) / 1e6 / 120,
+                double(acc[3]) / 1e6 / 120, double(acc[4]) / 1e6 / 120, double(acc[5]) / 1e6 / 120);
+            for (auto& a : acc) a = 0;
+        }
     }
     plat::frame_presented();  // cores, CPU time, present intervals (frame_stats.cpp)
     // SUBOPTIMAL re-makes the swapchain only when the surface size changed: Android returns it for every present when
