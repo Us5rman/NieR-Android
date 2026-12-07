@@ -904,17 +904,23 @@ void present_headless(uint64_t texture) {
 
 uint64_t picture_latency_ns() { return g_picture_latency.load(std::memory_order_relaxed); }
 
-// NX_MIN_RENDERER=1 (Display page, or the in-game menu live): the present is skipped on every frame, as it is while the
-// side menu is open, but the window is not marked minimized: the game, the audio and the touch input keep running.
-static bool renderer_minimized() {
+// NX_MIN_RENDERER (Display page, or the in-game menu live): 0 = off; 1 = the present is skipped on every frame (a black
+// screen: nothing is ever drawn into the window); n = 2 or 4: only every n-th frame is presented. The window is not
+// marked minimized: the game, the audio and the touch input keep running.
+static bool renderer_skips_present() {
     static std::atomic<uint32_t> seen{0};
-    static std::atomic<bool> on{false};
+    static std::atomic<uint32_t> mode{0};
+    static std::atomic<uint32_t> frame{0};
     const uint32_t v = plat::live_version();
     if (seen.load(std::memory_order_acquire) != v) {
-        on.store(plat::live_env("NX_MIN_RENDERER") == "1", std::memory_order_relaxed);
+        const std::string e = plat::live_env("NX_MIN_RENDERER");
+        mode.store(e.empty() ? 0u : uint32_t(std::strtoul(e.c_str(), nullptr, 10)), std::memory_order_relaxed);
         seen.store(v, std::memory_order_release);
     }
-    return on.load(std::memory_order_relaxed);
+    const uint32_t m = mode.load(std::memory_order_relaxed);
+    if (m == 0) return false;
+    if (m == 1) return true;
+    return (frame.fetch_add(1, std::memory_order_relaxed) % m) != 0;
 }
 
 void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
@@ -927,7 +933,7 @@ void gpu_present(uint64_t texture, const int32_t* crop, uint64_t origin_ns) {
     if (!init()) return;
     if (!async_gpu() || pipelined()) free_retired_images(async_gpu() ? frame_completed() : UINT64_MAX);
     if (plat::headless()) return present_headless(texture);
-    if (plat::window_minimized() || renderer_minimized()) return;  // NX_MIN_RENDERER: as with the menu open, only the present
+    if (plat::window_minimized() || renderer_skips_present()) return;  // NX_MIN_RENDERER: only the present
     if (plat::window_generation() != g_window_gen) {  // Android: a new window after home or the lock screen
         if (async_gpu()) frame_wait_all();
         p_vkDeviceWaitIdle(g_device);

@@ -123,8 +123,9 @@ public class GameMenu extends Activity {
                 new String[] {t("Desactivadas", "Off"), t("Activadas", "On")});
         cycle(t("Bloom", "Bloom"), "NX_DISABLE_BLOOM", "0", new String[] {"1", "0"},
                 new String[] {t("Desactivado", "Off"), t("Activado", "On")});
-        cycle(t("Minimizar renderizador", "Minimize Renderer"), "NX_MIN_RENDERER", "0", new String[] {"0", "1"},
-                new String[] {t("Desactivado", "Off"), t("Activado", "On")});
+        cycle(t("Minimizar renderizador", "Minimize Renderer"), "NX_MIN_RENDERER", "0", new String[] {"0", "2", "4", "1"},
+                new String[] {t("Desactivado", "Off"), t("1 de cada 2", "Every 2nd frame"), t("1 de cada 4", "Every 4th frame"),
+                        t("Nunca (negro)", "Never (black)")});
         cycle(t("Contador de FPS", "FPS counter"), "NX_SHOW_FPS", "0", new String[] {"0", "1"},
                 new String[] {t("Desactivado", "Off"), t("Activado", "On")});
         if ("1".equals(config.get("NX_SHOW_FPS"))) {

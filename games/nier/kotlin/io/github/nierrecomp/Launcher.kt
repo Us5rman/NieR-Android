@@ -314,8 +314,9 @@ class Launcher : Activity() {
         // take other effects with the bloom. Bloom stays on unless the player turns it off.
         opt("NX_DISABLE_BLOOM", "Bloom", "Bloom", onOff,
                 listOf("Activado", "Desactivado"), listOf("On", "Off"))
-        opt("NX_MIN_RENDERER", "Minimizar renderizador", "Minimize Renderer", onOff,
-                listOf("Desactivado", "Activado"), listOf("Off", "On"))
+        opt("NX_MIN_RENDERER", "Minimizar renderizador", "Minimize Renderer", listOf("0", "2", "4", "1"),
+                listOf("Desactivado", "1 de cada 2 fotogramas", "1 de cada 4 fotogramas", "Nunca (pantalla negra)"),
+                listOf("Off", "Every 2nd frame", "Every 4th frame", "Never (black screen)"))
         opt("NX_DEBUG", "Modo depuración", "Debug mode", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
         opt("NX_SHOW_FPS", "Contador de FPS", "FPS counter", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
         opt("NX_STAT_ALL", "› Mostrar todo", "› Show everything", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
