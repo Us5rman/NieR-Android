@@ -315,11 +315,13 @@ class Launcher : Activity() {
         opt("NX_DISABLE_BLOOM", "Bloom", "Bloom", onOff,
                 listOf("Activado", "Desactivado"), listOf("On", "Off"))
         opt("NX_MIN_RENDERER", "Minimizar renderizador", "Minimize Renderer", listOf("0", "2", "4", "1"),
-                listOf("Desactivado", "1 de cada 2 fotogramas", "1 de cada 4 fotogramas", "Nunca (pantalla negra)"),
-                listOf("Off", "Every 2nd frame", "Every 4th frame", "Never (black screen)"))
+                listOf("Desactivado", "1 de cada 2 fotogramas", "1 de cada 4 fotogramas", "Como el menú (1 imagen por segundo)"),
+                listOf("Off", "Every 2nd frame", "Every 4th frame", "Like the menu (1 picture per second)"))
         opt("NX_DEBUG", "Modo depuración", "Debug mode", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
         opt("NX_SHOW_FPS", "Contador de FPS", "FPS counter", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
         opt("NX_STAT_ALL", "› Mostrar todo", "› Show everything", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
+        opt("NX_STAT_RENDERED", "› FPS renderizados (R)", "› Rendered FPS (R)", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
+        opt("NX_STAT_SHOWN", "› FPS mostrados (S)", "› Shown FPS (S)", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
         opt("NX_STAT_FRAMETIME", "› Tiempo de fotograma", "› Frame time", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
         opt("NX_STAT_GPU", "› Uso de GPU", "› GPU usage", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
         opt("NX_STAT_CPU", "› Uso de CPU", "› CPU usage", listOf("off", "avg", "sep", "little", "big", "prime"),
@@ -356,7 +358,7 @@ class Launcher : Activity() {
 
     private fun option(key: String): Option = options.first { it.key == key }
 
-    private val statKeys = listOf("NX_STAT_ALL", "NX_STAT_FRAMETIME", "NX_STAT_GPU", "NX_STAT_CPU", "NX_STAT_RAM", "NX_STAT_APP", "NX_STAT_VRAM",
+    private val statKeys = listOf("NX_STAT_ALL", "NX_STAT_RENDERED", "NX_STAT_SHOWN", "NX_STAT_FRAMETIME", "NX_STAT_GPU", "NX_STAT_CPU", "NX_STAT_RAM", "NX_STAT_APP", "NX_STAT_VRAM",
             "NX_STAT_SIZE")
 
     private fun optionRow(parent: LinearLayout, key: String) {
