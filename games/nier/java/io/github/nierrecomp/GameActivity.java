@@ -6,6 +6,13 @@ import android.content.Intent;
 import android.os.Process;
 
 public class GameActivity extends NativeActivity {
+    static {
+        try {
+            System.loadLibrary("nier");
+        } catch (UnsatisfiedLinkError e) {
+        }
+    }
+
     static native void nativeSetting(String key, String value);
 
     static void apply(String key, String value) {
