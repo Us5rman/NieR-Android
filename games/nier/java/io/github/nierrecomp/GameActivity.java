@@ -23,8 +23,13 @@ public class GameActivity extends NativeActivity {
                 .putExtra("next", launcher).putExtra("pid", Process.myPid()));
     }
 
+    static native void nativeNote(String text);
+
     static void note(String what) {
-        apply("NX_LOG", what);
+        try {
+            nativeNote(what);
+        } catch (UnsatisfiedLinkError e) {
+        }
     }
 
     @Override

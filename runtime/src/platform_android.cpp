@@ -842,3 +842,38 @@ extern "C" void android_main(android_app* app) {
         if (started) sleep_ns(2'000'000);
     }
 }
+
+#include <cstdio>
+
+namespace nx::plat {
+namespace {
+std::mutex g_notes_mu;
+std::vector<std::string> g_notes;
+std::atomic<bool> g_notes_pending{false};
+}  // namespace
+
+std::vector<std::string> live_notes_take() {
+    if (!g_notes_pending.load(std::memory_order_relaxed)) return {};
+    std::lock_guard<std::mutex> lock(g_notes_mu);
+    std::vector<std::string> out;
+    out.swap(g_notes);
+    g_notes_pending.store(false, std::memory_order_relaxed);
+    return out;
+}
+}  // namespace nx::plat
+
+extern "C" JNIEXPORT void JNICALL Java_io_github_nierrecomp_GameActivity_nativeNote(JNIEnv* env, jclass, jstring text) {
+    if (!text) return;
+    const char* s = env->GetStringUTFChars(text, nullptr);
+    if (!s) return;
+    timespec ts{};
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    char head[32];
+    std::snprintf(head, sizeof head, "%.3f s: ", double(ts.tv_sec) + double(ts.tv_nsec) / 1e9);
+    {
+        std::lock_guard<std::mutex> lock(nx::plat::g_notes_mu);
+        if (nx::plat::g_notes.size() < 200) nx::plat::g_notes.push_back(std::string(head) + s);
+        nx::plat::g_notes_pending.store(true, std::memory_order_relaxed);
+    }
+    env->ReleaseStringUTFChars(text, s);
+}

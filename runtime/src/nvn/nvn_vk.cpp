@@ -32,6 +32,10 @@
 #include <nx/game.h>
 
 #include "nvn_stats.h"
+namespace nx::plat {
+std::vector<std::string> live_notes_take();
+}
+
 namespace nx::nvn {
 
 using namespace nx::vk;
@@ -1003,6 +1007,7 @@ static std::string probe_threads(double wall_s) {
 
 static void menu_probe() {
     if (!impact::enabled()) return;
+    for (const std::string& note : plat::live_notes_take()) log("lifecycle: %s", note.c_str());
     static uint32_t seen = 0;
     static bool menu = false;
     static uint64_t t0 = 0, frames = 0, proc0 = 0, thr0 = 0, draws0 = 0;
@@ -1032,9 +1037,9 @@ static void menu_probe() {
     const uint64_t draws = impact::g_draws.load(std::memory_order_relaxed);
     const uint64_t draws_delta = draws >= draws0 ? draws - draws0 : draws;
     const double f = frames ? double(frames) : 1.0;
-    log("menu probe (%s): %.1f s, %llu frames, %.1f ms per frame, process cpu %.1f ms per frame (%.0f%% of a core), "
+    log("menu probe at %.3f s (%s): %.1f s, %llu frames, %.1f ms per frame, process cpu %.1f ms per frame (%.0f%% of a core), "
         "this thread cpu %.1f ms per frame, draws %.0f per frame, menu %d, minimized %d, on cpu %d",
-        toggled ? (menu ? "just before the menu opened" : "just before the menu closed") : (menu ? "menu open" : "menu closed"),
+        double(now) / 1e9, toggled ? (menu ? "just before the menu opened" : "just before the menu closed") : (menu ? "menu open" : "menu closed"),
         wall_s, (unsigned long long)frames, wall_s * 1e3 / f, double(proc - proc0) / 1e6 / f,
         100.0 * double(proc - proc0) / 1e9 / wall_s, double(thr - thr0) / 1e6 / f, double(draws_delta) / f,
         int(menu), int(plat::window_minimized()), sched_getcpu());
