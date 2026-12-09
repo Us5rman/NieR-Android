@@ -65,10 +65,23 @@ jobs:
           curl -fsSL https://codeberg.org/Software_arch/Ryubing/archive/${RYUBING}.tar.gz \
             | tar -xz -C private/third_party/ryubing --strip-components=1
 
-      - name: Install NDK
+      - name: Cache NDK
         if: steps.cache.outputs.cache-hit != 'true'
+        id: ndk-cache
+        uses: actions/cache@v4
+        with:
+          path: /usr/local/lib/android/sdk/ndk/${{ env.NDK }}
+          key: ndk-${{ runner.os }}-${{ env.NDK }}
+
+      - name: Install NDK
+        if: steps.cache.outputs.cache-hit != 'true' && steps.ndk-cache.outputs.cache-hit != 'true'
         run: |
-          [ -d "$ANDROID_HOME/ndk/$NDK" ] || printf 'y\n%.0s' {1..30} | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;${NDK}" > /dev/null
+          for i in 1 2 3; do
+            rm -rf "$ANDROID_HOME/ndk/$NDK"
+            printf 'y\n%.0s' {1..30} | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;${NDK}" > /dev/null && [ -f "$ANDROID_HOME/ndk/$NDK/source.properties" ] && exit 0
+            sleep 5
+          done
+          exit 1
 
       - name: Build translator
         if: steps.cache.outputs.cache-hit != 'true'
@@ -98,9 +111,22 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Cache NDK
+        id: ndk-cache
+        uses: actions/cache@v4
+        with:
+          path: /usr/local/lib/android/sdk/ndk/${{ env.NDK }}
+          key: ndk-${{ runner.os }}-${{ env.NDK }}
+
       - name: Install NDK
+        if: steps.ndk-cache.outputs.cache-hit != 'true'
         run: |
-          [ -d "$ANDROID_HOME/ndk/$NDK" ] || printf 'y\n%.0s' {1..30} | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;${NDK}" > /dev/null
+          for i in 1 2 3; do
+            rm -rf "$ANDROID_HOME/ndk/$NDK"
+            printf 'y\n%.0s' {1..30} | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;${NDK}" > /dev/null && [ -f "$ANDROID_HOME/ndk/$NDK/source.properties" ] && exit 0
+            sleep 5
+          done
+          exit 1
 
       - name: Restore dependencies
         id: deps
