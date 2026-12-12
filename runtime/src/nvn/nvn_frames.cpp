@@ -885,13 +885,17 @@ bool frame_write_back_pending(const uint8_t* p, uint64_t size) {
 void frame_guest_read(const uint8_t* p, uint64_t size, int site) {
     if (!g_deferred_slots.load(std::memory_order_relaxed) || !p || !size) return;
     if (p >= g_deferred_hi || p + size <= g_deferred_lo) return;
+    static int log_left = env_int("NX_LOG_WB_READS");
     uint64_t need = 0;
     const DeferredRange* hit = nullptr;
-    for (const DeferredRange& r : g_deferred)
-        if (r.lo < p + size && r.hi > p && r.serial >= need) need = r.serial, hit = &r;
+    for (const DeferredRange& r : g_deferred) {
+        if (r.lo < p + size && r.hi > p && r.serial >= need) {
+            need = r.serial;
+            if (log_left > 0) hit = &r;
+        }
+    }
     if (!need) return;
     // NX_LOG_WB_READS=<n>: the first n reads that wait, with the write-back they overlap.
-    static int log_left = env_int("NX_LOG_WB_READS");
     if (log_left > 0) {
         log_left--;
         log("nvn: wb read: site %d, %p +%llu overlaps write-back %p +%llu (serial %llu, %llu submitted, %llu done)",
