@@ -34,7 +34,7 @@ The app includes configurable rendering resolution and graphics settings, frame-
 
 This is an experimental project and compatibility, stability, and performance vary significantly between devices and GPU drivers. Not every device or part of the game is necessarily supported yet.
 
-If you encounter a problem, please report it through [GitHub Issues](../../issues) or the [Discord community](https://discord.gg/rMgRneBTCe). Include:
+If you encounter a problem, please report it through [GitHub Issues](../../issues). Include:
 - Device model and chipset/GPU.
 - Android version.
 - What you were doing and what went wrong.
