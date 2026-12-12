@@ -666,7 +666,12 @@ void make_upload_buffer(uint64_t size) {
     VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
     ai.allocationSize = req.size;
     ai.memoryTypeIndex = upload_memory_type(req.memoryTypeBits);  // nvn_caps.cpp (NX_RING_CACHED)
-    if (const char* e = std::getenv("NX_RING_CACHED"); e && e[0] == '2' && async_gpu()) {
+    // Peanuts mode (NX_PEANUTS_MODE=1) on a Mali GPU: the ring goes in the host-cached memory type, flushed before each
+    // submit (flush_ring_pending, nvn_frames.cpp). Mali's host-visible coherent type is uncached (write-combined): the
+    // 45-60 MB of vertex, index and uniform copies a frame ran at ~5 GB/s through it. NX_RING_CACHED=0/1/2 overrides.
+    const char* ring_env = std::getenv("NX_RING_CACHED");
+    const bool peanuts_ring = !ring_env && is_mali() && plat::live_env("NX_PEANUTS_MODE", "0") == "1";
+    if ((peanuts_ring || (ring_env && ring_env[0] == '2')) && async_gpu()) {
         for (uint32_t k = 0; k < g_memory.memoryTypeCount; k++) {
             const VkMemoryPropertyFlags f = g_memory.memoryTypes[k].propertyFlags;
             if ((req.memoryTypeBits >> k & 1) && (f & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) && (f & VK_MEMORY_PROPERTY_HOST_CACHED_BIT)) {
