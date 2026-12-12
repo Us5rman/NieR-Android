@@ -535,7 +535,36 @@ class Launcher : Activity() {
         content.addView(play, lp)
     }
 
+    private fun showFolderLayout() {
+        val view = TextView(this).apply {
+            text = "NieR Automata/\n" +
+                    "├── extract/\n" +
+                    "│   └── romfs/\n" +
+                    "│       └── data000.cpk\n" +
+                    "├── exefs/\n" +
+                    "│   ├── main\n" +
+                    "│   └── sdk\n" +
+                    "└── spirv/\n" +
+                    "    └── results.tsv\n\n" +
+                    t("La carpeta spirv y results.tsv se generan al preparar los datos.",
+                      "The spirv folder and results.tsv are generated during preparation.")
+            typeface = android.graphics.Typeface.MONOSPACE
+            textSize = 14f
+            setTextColor(Yorha.INK_DEEP)
+            setPadding(dp(20), dp(12), dp(20), dp(12))
+            setTextIsSelectable(true)
+        }
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+            .setTitle(t("Estructura de carpetas", "Folder layout"))
+            .setView(view)
+            .setPositiveButton(t("Cerrar", "Close"), null)
+            .show()
+    }
+
     private fun pageGameFiles() {
+        rows.actions(content, t("Datos del juego", "Game data"),
+                t("Actualizar", "Refresh") to { refresh() },
+                t("Ver carpetas", "Folder layout") to { showFolderLayout() })
         val access = hasAccess()
         val ready = access && dataReady()
         if (!ready) rows.note(content, statusText(), Yorha.WARN)
