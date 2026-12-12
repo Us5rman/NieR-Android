@@ -358,7 +358,14 @@ Upload read_upload(VkCommandBuffer cb, const uint8_t* p, uint64_t size, uint64_t
 }
 
 bool written_overlaps(const uint8_t* p, uint64_t size) {
-    return p && size && !g_regions.empty() && !overlapping(p, size).empty();
+    if (!p || !size || g_regions.empty()) return false;
+
+    auto it = g_regions.upper_bound(p);
+    if (it != g_regions.begin()) {
+        auto prev = std::prev(it);
+        if (prev->first + prev->second.size > p) return true;
+    }
+    return it != g_regions.end() && it->first < p + size;
 }
 
 // The parts of [p, p + size) inside regions of this submit, in address order, and whether they cover all of it.
