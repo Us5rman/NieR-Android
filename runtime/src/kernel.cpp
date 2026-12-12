@@ -132,20 +132,22 @@ static bool spin_naps() {
 // clock reads) and the heat lowers everyone's clocks. A thread asking again within 20 us, 50 times in a row, is
 // spinning: let it sleep 0.5 ms (the loop keeps sub-millisecond precision against a 16.6 ms step).
 // Hades enables this by default; the experimental Peanuts mode opts other games in.
-std::atomic<uint64_t> g_tick_calls{0}, g_yield_calls{0}, g_sleep_calls{0};
 static void hle_get_system_tick(CPU& c) {
-    g_tick_calls.fetch_add(1, std::memory_order_relaxed);
     if (KThread* t = spin_naps() ? t_self : nullptr) {
         uint64_t now = plat::monotonic_ns();
         if (now - t->last_tick_call < 20'000) {
             if (++t->tick_spins >= 50) {
                 t->tick_spins = 0;
+                static std::atomic<bool> reported{false};
+                if (!reported.exchange(true, std::memory_order_relaxed))
+                    log("cpu-opt: GetSystemTick polling backoff engaged thread=%llx handle=%x",
+                        (unsigned long long)t->id, t->handle);
                 plat::sleep_ns(500'000);
             }
         } else {
             t->tick_spins = 0;
         }
-        t->last_tick_call = plat::monotonic_ns();
+        t->last_tick_call = now;
     }
     c.x[0] = system_tick();
 }
@@ -575,7 +577,6 @@ static void svc_impl(CPU& c, uint32_t imm, uint64_t pc) {
         case 0x0B: {  // SleepThread(ns)
             int64_t ns = int64_t(c.x[0]);
             if (ns > 0) {
-                g_sleep_calls.fetch_add(1, std::memory_order_relaxed);
                 plat::sleep_ns(ns);
                 return;
             }
@@ -583,7 +584,6 @@ static void svc_impl(CPU& c, uint32_t imm, uint64_t pc) {
             // each yield is a syscall on a real core (the network thread polls a flag this way and burned a whole
             // core, heating the phone). Past 32 yields in a row (each within 2 ms of the last), every yield sleeps
             // 0.5 ms until the thread does something else for a while.
-            g_yield_calls.fetch_add(1, std::memory_order_relaxed);
 
             // The default path is a plain host yield. Avoid clock reads, register
             // comparisons and per-thread diagnostics unless backoff is enabled.
