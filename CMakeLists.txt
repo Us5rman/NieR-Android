@@ -68,7 +68,7 @@ foreach(mod main sdk)
             target_compile_options(game_${mod} PRIVATE -O2 -fPIC -fvisibility=hidden -fno-semantic-interposition
                                    -march=x86-64-v2 -ffp-contract=off)
         else()
-            target_compile_options(game_${mod} PRIVATE -O2 -fPIC -fvisibility=hidden -fno-semantic-interposition
+            target_compile_options(game_${mod} PRIVATE -O3 -fPIC -fvisibility=hidden -fno-semantic-interposition
                                    -march=armv8-a+crypto)
         endif()
     elseif(APPLE)
