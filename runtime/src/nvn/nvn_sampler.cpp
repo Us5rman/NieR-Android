@@ -105,8 +105,13 @@ VkSampler sampler_for(const SamplerInfo& s, bool shadow, bool biased) {
 uint64_t hash_memory(const uint8_t* p, uint64_t size) {
     uint64_t h[4] = {0x9E3779B97F4A7C15ull, 1, 2, 3}, n = size / 32;
     const uint64_t* w = reinterpret_cast<const uint64_t*>(p);
-    for (uint64_t k = 0; k < n; k++)
-        for (int l = 0; l < 4; l++) h[l] = (h[l] ^ w[4 * k + l]) * 0x100000001B3ull + (h[l] >> 29);
+    for (uint64_t k = 0; k < n; k++) {
+        const uint64_t i = 4 * k;
+        h[0] = (h[0] ^ w[i + 0]) * 0x100000001B3ull + (h[0] >> 29);
+        h[1] = (h[1] ^ w[i + 1]) * 0x100000001B3ull + (h[1] >> 29);
+        h[2] = (h[2] ^ w[i + 2]) * 0x100000001B3ull + (h[2] >> 29);
+        h[3] = (h[3] ^ w[i + 3]) * 0x100000001B3ull + (h[3] >> 29);
+    }
     uint64_t r = h[0] ^ h[1] * 3 ^ h[2] * 5 ^ h[3] * 7;
     for (uint64_t k = n * 4; k < size / 8; k++) r = (r ^ w[k]) * 0x100000001B3ull + (r >> 29);
     return r;
