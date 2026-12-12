@@ -110,7 +110,8 @@ Upload dedup_upload(const uint8_t* p, uint64_t size, uint64_t padded, uint64_t a
         return e->upload;
     }
     Upload u;
-    if (g_upload_kind != kUploadOther && cache_upload(p, size, padded, align, u)) {  // nvn_buffer_cache.cpp
+    if (g_upload_kind != kUploadOther && g_upload_kind != kUploadVertex &&
+        cache_upload(p, size, padded, align, u)) {  // nvn_buffer_cache.cpp
         g_copies[p] = {size, padded, u};
         f = {p, g_generation, {size, padded, u}};
         return u;
