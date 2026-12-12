@@ -31,7 +31,7 @@ public class GameMenu extends Activity {
     static final String[] LIVE_KEYS = {"NX_TOUCH_SHOW", "NX_TOUCH_HIDE", "NX_TOUCH_SIZE", "NX_TOUCH_OPACITY",
             "NX_STICK_SENSITIVITY", "NX_CAMERA_SENSITIVITY", "NX_TOUCH_LAYOUT", "NX_TOUCH_MIRROR", "NX_SHADOWS",
             "NX_DISABLE_BLOOM", "NX_MIN_RENDERER", "NX_SHOW_FPS", "NX_STAT_ALL", "NX_STAT_RENDERED", "NX_STAT_SHOWN", "NX_STAT_FRAMETIME", "NX_STAT_GPU", "NX_STAT_CPU",
-            "NX_STAT_RAM", "NX_STAT_APP", "NX_STAT_VRAM", "NX_STAT_SIZE"};
+            "NX_PEANUTS_MODE", "NX_STAT_RAM", "NX_STAT_APP", "NX_STAT_VRAM", "NX_STAT_SIZE"};
 
     Map<String, String> config;
     LinearLayout list;
@@ -118,6 +118,14 @@ public class GameMenu extends Activity {
             @Override
             public void run() { startActivity(new Intent(GameMenu.this, ControlsEditor.class)); }
         });
+
+        section(t("CPU", "CPU"));
+        cycle(t("Modo Peanuts (experimental)", "Peanuts Mode (experimental)"),
+                "NX_PEANUTS_MODE", "0",
+                new String[] {"0", "1"},
+                new String[] {t("Desactivado", "Off"), t("Activado", "On")});
+        note(t("Activa la reducción de espera repetitiva de CPU. Desactívalo si el juego va más lento.",
+                "Enables experimental CPU wait backoff. Turn it off if gameplay gets slower."));
 
         section(t("Gráficos", "Graphics"));
         cycle(t("Sombras", "Shadows"), "NX_SHADOWS", "1", new String[] {"0", "1"},

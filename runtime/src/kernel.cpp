@@ -18,6 +18,7 @@
 
 #include "kernel_state.h"
 #include "platform.h"
+#include "live_settings.h"
 #if NX_NCE
 #include "nce/nce.h"
 #endif
@@ -90,18 +91,35 @@ uint64_t system_tick() { return plat::monotonic_ns() * 192 / 10000; }  // 19.2 M
 // Wonder's job system joins its workers by yielding in a loop: every join became >= 1 ms and the main thread spent
 // ~18% of its time in forced naps, holding the game near 26 fps (docs/nvn/DEBUG.md #37). NX_SPIN_NAPS=0/1 overrides.
 static bool spin_naps() {
-    static const bool on = [] {
-        if (const char* e = std::getenv("NX_SPIN_NAPS")) return e[0] == '1';
-        return std::strcmp(nx::game::kInfo.id, "hades") == 0;
+    // Explicit environment setting takes priority over the live menu toggle.
+    static const int override = [] {
+        if (const char* e = std::getenv("NX_SPIN_NAPS"))
+            return e[0] == '1' ? 1 : 0;
+        return -1;
     }();
-    return on;
+    if (override >= 0) return override != 0;
+
+    // Refresh only when a live setting changes; no map lookup on every guest yield.
+    static std::atomic<uint32_t> seen{0};
+    static std::atomic<bool> enabled{false};
+    const uint32_t version = plat::live_version();
+
+    if (seen.load(std::memory_order_acquire) != version) {
+        const bool on =
+            std::strcmp(nx::game::kInfo.id, "hades") == 0 ||
+            plat::live_env("NX_PEANUTS_MODE", "0") == "1";
+        enabled.store(on, std::memory_order_relaxed);
+        seen.store(version, std::memory_order_release);
+    }
+
+    return enabled.load(std::memory_order_relaxed);
 }
 
 // nn::os::GetSystemTick. Hades' main loop (nnMain, main+2496fc) polls it without pause until its fixed step is
 // due: on the Switch that thread owns a core, on a phone it pins a big core at 100% (80% of that thread's time was
 // clock reads) and the heat lowers everyone's clocks. A thread asking again within 20 us, 50 times in a row, is
 // spinning: let it sleep 0.5 ms (the loop keeps sub-millisecond precision against a 16.6 ms step).
-// Hades only (spin_naps()): Wonder's job loops read the tick legitimately.
+// Hades enables this by default; the experimental Peanuts mode opts other games in.
 std::atomic<uint64_t> g_tick_calls{0}, g_yield_calls{0}, g_sleep_calls{0};
 static void hle_get_system_tick(CPU& c) {
     g_tick_calls.fetch_add(1, std::memory_order_relaxed);
