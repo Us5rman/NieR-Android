@@ -1,0 +1,96 @@
+diff --git a/runtime/src/nvn/nvn_sets.cpp b/runtime/src/nvn/nvn_sets.cpp
+--- a/runtime/src/nvn/nvn_sets.cpp
++++ b/runtime/src/nvn/nvn_sets.cpp
+@@ -307,1 +307,1 @@
+-    std::vector<SetWrite> key;  // scratch for the set cache
++    std::vector<SetWrite> key[4];  // per-set scratch for the set cache
+@@ -346,24 +346,43 @@
+ void resolve_sets(const ProgramLayout& layout) {
+     Descriptors& d = g_sets;
++    uint64_t hashes[4];
+     for (uint32_t k = 0; k < 4; k++) {
+-        d.key.clear();
+-        uint64_t h = handle_bits(layout.sets[k]) * 0x9E3779B97F4A7C15ull;
+-        for (size_t i = 0; i < d.writes.size(); i++) {
+-            if (d.set_index[i] != k) continue;
+-            const VkWriteDescriptorSet& w = d.writes[i];
+-            SetWrite e;
+-            e.binding = w.dstBinding, e.type = uint32_t(w.descriptorType);
+-            if (w.pBufferInfo)
+-                e.a = handle_bits(w.pBufferInfo->buffer), e.b = w.pBufferInfo->offset, e.c = w.pBufferInfo->range;
+-            else if (w.pImageInfo)
+-                e.a = handle_bits(w.pImageInfo->imageView), e.b = handle_bits(w.pImageInfo->sampler),
+-                e.c = uint64_t(w.pImageInfo->imageLayout);
+-            for (uint64_t v : {uint64_t(e.binding) << 32 | e.type, e.a, e.b, e.c})
+-                h = (h ^ v) * 0x100000001B3ull, h ^= h >> 31;
+-            d.key.push_back(e);
++        d.key[k].clear();
++        hashes[k] = handle_bits(layout.sets[k]) * 0x9E3779B97F4A7C15ull;
++        d.sets[k] = VK_NULL_HANDLE;
++    }
++    // Partition and fingerprint writes once, rather than rescanning the entire write list for each set.
++    for (size_t i = 0; i < d.writes.size(); i++) {
++        const uint32_t k = d.set_index[i];
++        if (k >= 4) continue;
++        const VkWriteDescriptorSet& w = d.writes[i];
++        SetWrite e{};
++        e.binding = w.dstBinding;
++        e.type = uint32_t(w.descriptorType);
++        if (w.pBufferInfo) {
++            e.a = handle_bits(w.pBufferInfo->buffer);
++            e.b = w.pBufferInfo->offset;
++            e.c = w.pBufferInfo->range;
++        } else if (w.pImageInfo) {
++            e.a = handle_bits(w.pImageInfo->imageView);
++            e.b = handle_bits(w.pImageInfo->sampler);
++            e.c = uint64_t(w.pImageInfo->imageLayout);
+         }
+-        d.sets[k] = VK_NULL_HANDLE;
+-        if (d.key.empty()) continue;
++        hashes[k] = (hashes[k] ^ (uint64_t(e.binding) << 32 | e.type)) * 0x100000001B3ull;
++        hashes[k] ^= hashes[k] >> 31;
++        for (uint64_t v : {e.a, e.b, e.c}) {
++            hashes[k] = (hashes[k] ^ v) * 0x100000001B3ull;
++            hashes[k] ^= hashes[k] >> 31;
++        }
++        d.key[k].push_back(e);
++    }
++    const auto same_key = [](const SetWrite& a, const SetWrite& b) {
++        return a.binding == b.binding && a.type == b.type && a.a == b.a && a.b == b.b && a.c == b.c;
++    };
++    for (uint32_t k = 0; k < 4; k++) {
++        auto& key = d.key[k];
++        if (key.empty()) continue;
++        const uint64_t h = hashes[k];
+         CachedSet* slot = nullptr;
+         for (uint32_t probe = uint32_t(h >> 32);; probe++) {
+             CachedSet& c = g_set_cache[probe & (kSetSlots - 1)];
+@@ -26,19 +45,21 @@
+                 slot = &c;
+                 break;
+             }
+-            if (c.hash == h && c.layout == layout.sets[k] && c.n == d.key.size() &&
+-                std::memcmp(&g_set_arena[c.at], d.key.data(), d.key.size() * sizeof(SetWrite)) == 0) {
+-                d.sets[k] = c.set, g_set_hits++;
++            if (c.hash == h && c.layout == layout.sets[k] && c.n == key.size() &&
++                std::equal(key.begin(), key.end(), g_set_arena.begin() + c.at, same_key)) {
++                d.sets[k] = c.set;
++                g_set_hits++;
+                 break;
+             }
+         }
+         if (d.sets[k]) continue;
+-        d.sets[k] = descriptor_set(layout.sets[k]), g_set_misses++;
++        d.sets[k] = descriptor_set(layout.sets[k]);
++        g_set_misses++;
+         for (size_t i = 0; i < d.writes.size(); i++)
+             if (d.set_index[i] == k) d.writes[i].dstSet = d.sets[k];
+-        if (!d.sets[k] || g_set_used >= kSetSlots / 2) continue;
+-        *slot = {g_set_generation, h, layout.sets[k], uint32_t(g_set_arena.size()), uint32_t(d.key.size()), d.sets[k]};
+-        g_set_arena.insert(g_set_arena.end(), d.key.begin(), d.key.end());
++        if (!d.sets[k] || !slot || g_set_used >= kSetSlots / 2) continue;
++        *slot = {g_set_generation, h, layout.sets[k], uint32_t(g_set_arena.size()), uint32_t(key.size()), d.sets[k]};
++        g_set_arena.insert(g_set_arena.end(), key.begin(), key.end());
+         g_set_used++;
+     }
+     size_t kept = 0;  // the writes of new sets only

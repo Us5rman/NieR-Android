@@ -1,0 +1,41 @@
+[1mdiff --git a/games/nier/kotlin/io/github/nierrecomp/Launcher.kt b/games/nier/kotlin/io/github/nierrecomp/Launcher.kt[m
+[1mindex a314578..c8fb88e 100644[m
+[1m--- a/games/nier/kotlin/io/github/nierrecomp/Launcher.kt[m
+[1m+++ b/games/nier/kotlin/io/github/nierrecomp/Launcher.kt[m
+[36m@@ -535,7 +535,36 @@[m [mclass Launcher : Activity() {[m
+         content.addView(play, lp)[m
+     }[m
+ [m
+[32m+[m[32m    private fun showFolderLayout() {[m
+[32m+[m[32m        val view = TextView(this).apply {[m
+[32m+[m[32m            text = "NieR Automata/\n" +[m
+[32m+[m[32m                    "├── extract/\n" +[m
+[32m+[m[32m                    "│   └── romfs/\n" +[m
+[32m+[m[32m                    "│       └── data000.cpk\n" +[m
+[32m+[m[32m                    "├── exefs/\n" +[m
+[32m+[m[32m                    "│   ├── main\n" +[m
+[32m+[m[32m                    "│   └── sdk\n" +[m
+[32m+[m[32m                    "└── spirv/\n" +[m
+[32m+[m[32m                    "    └── results.tsv\n\n" +[m
+[32m+[m[32m                    t("La carpeta spirv y results.tsv se generan al preparar los datos.",[m
+[32m+[m[32m                      "The spirv folder and results.tsv are generated during preparation.")[m
+[32m+[m[32m            typeface = android.graphics.Typeface.MONOSPACE[m
+[32m+[m[32m            textSize = 14f[m
+[32m+[m[32m            setTextColor(Yorha.INK_DEEP)[m
+[32m+[m[32m            setPadding(dp(20), dp(12), dp(20), dp(12))[m
+[32m+[m[32m            setTextIsSelectable(true)[m
+[32m+[m[32m        }[m
+[32m+[m[32m        AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)[m
+[32m+[m[32m            .setTitle(t("Estructura de carpetas", "Folder layout"))[m
+[32m+[m[32m            .setView(view)[m
+[32m+[m[32m            .setPositiveButton(t("Cerrar", "Close"), null)[m
+[32m+[m[32m            .show()[m
+[32m+[m[32m    }[m
+[32m+[m
+     private fun pageGameFiles() {[m
+[32m+[m[32m        rows.actions(content, t("Datos del juego", "Game data"),[m
+[32m+[m[32m                t("Actualizar", "Refresh") to { refresh() },[m
+[32m+[m[32m                t("Ver carpetas", "Folder layout") to { showFolderLayout() })[m
+         val access = hasAccess()[m
+         val ready = access && dataReady()[m
+         if (!ready) rows.note(content, statusText(), Yorha.WARN)[m

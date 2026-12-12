@@ -31,7 +31,7 @@ struct Entry {
 };
 // By host address; several sizes of one address are rare, so the latest one is kept.
 std::map<const uint8_t*, Entry> g_copies;
-uint64_t g_saved = 0, g_copied = 0;
+uint64_t g_saved = 0, g_copied = 0, g_contained = 0;
 
 // In front of the map (a tree walk per bound buffer of every draw, and most are hits): a slot per address hash with a
 // copy of that address's entry in g_copies. A slot of the current generation always equals the map's entry: both are
@@ -81,6 +81,27 @@ void count_copy(const uint8_t* p, uint64_t size) {
     }
 }
 
+
+// A vertex or index range that lies inside a copy made earlier in this submit (another pass over the same mesh, or a
+// mesh sharing a pool, asks for a different start or end): the same bytes at an offset into that copy. Guest buffers
+// only (a host-side block at a reused stack address must not match). NX_NO_CONTAIN=1 turns it off.
+bool find_contained(const uint8_t* p, uint64_t size, uint64_t align, Upload& out) {
+    static const bool off = std::getenv("NX_NO_CONTAIN") != nullptr;
+    if (off || g_copies.empty()) return false;
+    auto it = g_copies.upper_bound(p);
+    for (int n = 0; n < 8 && it != g_copies.begin(); n++) {
+        --it;
+        const uint64_t d = uint64_t(p - it->first);
+        if (d > (64ull << 20)) break;
+        const Entry& c = it->second;
+        if (d + size <= c.size && (c.upload.offset + d) % align == 0) {
+            out = {c.upload.buffer, c.upload.offset + d, c.upload.ptr + d};
+            return true;
+        }
+    }
+    return false;
+}
+
 }  // namespace
 
 UploadKind g_upload_kind = kUploadOther;
@@ -110,6 +131,14 @@ Upload dedup_upload(const uint8_t* p, uint64_t size, uint64_t padded, uint64_t a
         return e->upload;
     }
     Upload u;
+    if (!off && (g_upload_kind == kUploadVertex || g_upload_kind == kUploadIndex) && find_contained(p, size, align, u)) {
+        g_saved += padded, g_contained += padded;
+        if (auto ex = g_copies.find(p); ex == g_copies.end() || ex->second.size < size) {
+            g_copies[p] = {size, padded, u};  // later draws of this range hit the exact lookup
+            f = {p, g_generation, {size, padded, u}};
+        }
+        return u;
+    }
     if (g_upload_kind != kUploadOther && g_upload_kind != kUploadVertex &&
         cache_upload(p, size, padded, align, u)) {  // nvn_buffer_cache.cpp
         g_copies[p] = {size, padded, u};
@@ -173,8 +202,9 @@ void dedup_log() {
     static bool said = false;
     if (!said && impact::debug_mode()) said = true, log("nvn: upload copy: %s", nx::nvn::upload_copy_fast() ? "64-byte lines (NX_FAST_COPY=0 for memcpy)" : "memcpy");
     if (g_copied + g_saved)
-        log("nvn: uploads copied %.1f MB, reused %.1f MB", double(g_copied) / 1e6, double(g_saved) / 1e6);
-    g_copied = g_saved = 0;
+        log("nvn: uploads copied %.1f MB, reused %.1f MB (%.1f MB inside an earlier copy)", double(g_copied) / 1e6,
+            double(g_saved) / 1e6, double(g_contained) / 1e6);
+    g_copied = g_saved = g_contained = 0;
     static const char* names[kUploadKinds] = {"other", "vertex", "index", "uniform/storage"};
     for (int k = 0; k < kUploadKinds; k++) {
         KindStats& s = g_kind[k];

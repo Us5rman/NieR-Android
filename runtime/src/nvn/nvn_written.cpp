@@ -560,7 +560,11 @@ bool draw_inputs(VkCommandBuffer cb, const ShaderInfo* vs, bool indexed, const C
 
     // Collect used streams and their fetched attribute ranges in one pass, rather than rescanning shader inputs
     // once for every stream below.
-    uint64_t stream_from[15], stream_end[15] = {};
+    // Whole vertices (first * stride .. (last + 1) * stride), not just the bytes of the attributes this shader reads:
+    // the depth, shadow and colour passes over a mesh then ask for the same range and share one copy (dedup).
+    // NX_VERTEX_WHOLE=0: only the attributes' bytes, as before.
+    static const bool whole = !(std::getenv("NX_VERTEX_WHOLE") && std::getenv("NX_VERTEX_WHOLE")[0] == '0');
+    uint64_t stream_from[15], stream_end[15] = {}, stream_need[15] = {};
     std::fill(std::begin(stream_from), std::end(stream_from), UINT64_MAX);
     for (const ShaderIo& io : vs->refl.inputs) {
         if (io.location >= g_state.attribs.size()) continue;
@@ -572,9 +576,11 @@ bool draw_inputs(VkCommandBuffer cb, const ShaderInfo* vs, bool indexed, const C
         const VertexStream& st = g_state.streams[s];
         const uint64_t first = st.divisor ? inst_lo / st.divisor : lo;
         const uint64_t last = st.divisor ? inst_hi / st.divisor : hi;
-        stream_from[s] = std::min(stream_from[s], first * st.stride + va.offset);
-        stream_end[s] = std::max(stream_end[s], last * st.stride + va.offset +
-                                  vk_block_bytes(vk_vertex_format(va.format)));
+        const uint64_t need = last * st.stride + va.offset + vk_block_bytes(vk_vertex_format(va.format));
+        const bool w = whole && st.stride;
+        stream_from[s] = std::min(stream_from[s], first * st.stride + (w ? 0 : va.offset));
+        stream_end[s] = std::max({stream_end[s], need, w ? (last + 1) * st.stride : 0ull});
+        stream_need[s] = std::max(stream_need[s], need);
     }
     for (uint32_t s = 0; s < 15; s++)
         if (stream_from[s] != UINT64_MAX) stream_from[s] &= ~uint64_t(255);
@@ -589,6 +595,7 @@ bool draw_inputs(VkCommandBuffer cb, const ShaderInfo* vs, bool indexed, const C
         if (ranged && size > 4096 && s < g_state.streams.size()) {
             from = stream_from[s];
             end = stream_end[s];
+            if (end > size && stream_need[s] <= size) end = size;  // the last vertex's padding past the buffer
         }
         static const uint64_t big = std::getenv("NX_LOG_BIG_VERTEX") ? std::strtoull(std::getenv("NX_LOG_BIG_VERTEX"), nullptr, 10) : 0;
         if (big && size >= big) {  // diagnosis: the large vertex ranges, what the draw fetches of them, GPU-written or not
