@@ -574,11 +574,25 @@ static void svc_impl(CPU& c, uint32_t imm, uint64_t pc) {
             g_yield_calls.fetch_add(1, std::memory_order_relaxed);
             KThread* t = t_self;
             uint64_t now = plat::monotonic_ns();
+
+            // Peanuts-style progress check: YieldThread preserves x19-x28.
+            // If these registers changed, the guest did useful work between yields.
+            const bool progressed =
+                !t->have_yield_regs ||
+                std::memcmp(t->last_yield_regs, &c.x[19], sizeof(t->last_yield_regs)) != 0;
+            if (progressed) {
+                std::memcpy(t->last_yield_regs, &c.x[19], sizeof(t->last_yield_regs));
+                t->have_yield_regs = true;
+                t->yields = 0;
+            }
+
             if (now - t->last_yield > 2'000'000) t->yields = 0;
-            if (!spin_naps() || ++t->yields <= 32)
+
+            if (!spin_naps() || progressed || ++t->yields <= 32)
                 plat::yield();
             else
                 plat::sleep_ns(500'000);
+
             t->last_yield = plat::monotonic_ns();
             return;
         }
