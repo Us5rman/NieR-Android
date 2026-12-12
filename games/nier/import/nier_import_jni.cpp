@@ -249,7 +249,8 @@ std::string scan_spin_module(const std::string& name, const std::string& path) {
             branch = true;
         }
 
-        if (!branch || delta >= 0 || delta < -512) continue;
+        // Include backward control-flow edges up to 1 MiB.
+        if (!branch || delta >= 0 || delta < -(1ll << 20)) continue;
         const int64_t target = int64_t(pc) + delta;
         if (target < 0 || (target & 3)) continue;
         heads[uint32_t(target)].push_back(pc);
