@@ -598,7 +598,8 @@ bool draw_inputs(VkCommandBuffer cb, const ShaderInfo* vs, bool indexed, const C
                     (unsigned long long)h, known ? "" : " (unknown)", written_overlaps(p, size) ? "GPU-written" : "CPU",
                     vs->hash.c_str(), (unsigned long long)from, (unsigned long long)end);
         }
-        if (ranged && from < end && end <= size && (from > 0 || end + 4096 < size) && !written_overlaps(p, size)) {
+        if (ranged && from < end && end <= size && (from > 0 || end + 4096 < size) &&
+            !written_overlaps(p + from, end - from)) {
             Upload u = dedup_upload(p + from, end - from, (end - from + 15) & ~15ull, 16);
             if (u.offset >= from) {
                 u.offset -= from, u.ptr -= from;
