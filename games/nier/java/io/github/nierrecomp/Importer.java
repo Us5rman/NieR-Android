@@ -14,6 +14,9 @@ final class Importer {
     /** Rebuild shaders on the data already prepared; 0 when done, else see error(). */
     static native int retranslate(String dataDir, String workDir, int jobs);
 
+    /** Detection-only first pass; never modifies exefs/main or exefs/sdk. */
+    static native String scanSpinLoops(String dataDir);
+
     static native int[] progress();
 
     static native String error();

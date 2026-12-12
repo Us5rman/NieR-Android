@@ -27,7 +27,8 @@ import java.io.File;
  */
 public class ImportActivity extends Activity {
     static final String EXTRA_BASE = "base", EXTRA_BASE_NAME = "base_name", EXTRA_UPDATE = "update",
-            EXTRA_UPDATE_NAME = "update_name", EXTRA_TEST = "test", EXTRA_REBUILD = "rebuild";
+            EXTRA_UPDATE_NAME = "update_name", EXTRA_TEST = "test", EXTRA_REBUILD = "rebuild",
+            EXTRA_SPIN_SCAN = "spin_scan";
 
     TextView status;
     ProgressBar bar;
@@ -36,6 +37,7 @@ public class ImportActivity extends Activity {
     volatile boolean running;
     boolean test;
     boolean rebuild;
+    boolean spinScan;
 
     String t(String spanish, String english) { return Lang.t(spanish, english); }
 
@@ -52,14 +54,22 @@ public class ImportActivity extends Activity {
         root.setPadding(pad, pad, pad, pad);
         TextView title = new TextView(this);
         rebuild = getIntent().getBooleanExtra(EXTRA_REBUILD, false);
-        title.setText(rebuild ? t("Reconstruyendo los shaders", "Rebuilding the shaders")
+        spinScan = getIntent().getBooleanExtra(EXTRA_SPIN_SCAN, false);
+        title.setText(spinScan
+                ? t("Analizando bucles CPU", "Analyzing CPU spin loops")
+                : rebuild ? t("Reconstruyendo los shaders", "Rebuilding the shaders")
                 : t("Preparando el juego", "Preparing the game"));
         title.setTextColor(Yorha.INK_DEEP);
         title.setTextSize(22);
         title.setTypeface(Yorha.FONT_BOLD);
         root.addView(title);
         TextView note = new TextView(this);
-        if (rebuild) note.setText(t("Vuelve a traducir los shaders con los datos ya preparados y borra las cachés de "
+        if (spinScan) note.setText(t(
+                "Primera fase: inspecciona main y sdk buscando posibles bucles de espera. No modifica los archivos "
+                        + "originales. Los resultados se guardan en cpu-spin-scan.txt.",
+                "First phase: inspects main and sdk for possible spin-wait loops. It does not modify the original "
+                        + "files. Results are saved in cpu-spin-scan.txt."));
+        else if (rebuild) note.setText(t("Vuelve a traducir los shaders con los datos ya preparados y borra las cachés de "
                         + "pipelines. Deja la app abierta hasta que termine, unos minutos.",
                 "This translates the shaders again from the data already prepared and clears the pipeline caches. Keep "
                         + "the app open until it ends, a few minutes."));
@@ -93,6 +103,7 @@ public class ImportActivity extends Activity {
         root.addView(back);
         setContentView(root);
         if (getIntent().getBooleanExtra(EXTRA_TEST, false)) startTest();
+        else if (spinScan) startSpinScan();
         else if (rebuild) startRebuild();
         else start();
     }
@@ -161,6 +172,38 @@ public class ImportActivity extends Activity {
                 ui.postDelayed(this, 500);
             }
         }, 500);
+    }
+
+    void startSpinScan() {
+        final File data = Launcher.dataDir();
+        running = true;
+        bar.setIndeterminate(true);
+        status.setText(t("Inspeccionando main y sdk…", "Inspecting main and sdk…"));
+
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String report;
+                try {
+                    report = Importer.scanSpinLoops(data.getPath());
+                } catch (Throwable e) {
+                    report = "ERROR: " + String.valueOf(e.getMessage());
+                }
+
+                final String result = report;
+                ui.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        running = false;
+                        bar.setIndeterminate(false);
+                        bar.setProgress(1000);
+                        back.setVisibility(View.VISIBLE);
+                        status.setText(result);
+                        if (!result.startsWith("ERROR:")) setResult(RESULT_OK);
+                    }
+                });
+            }
+        }).start();
     }
 
     void startRebuild() {

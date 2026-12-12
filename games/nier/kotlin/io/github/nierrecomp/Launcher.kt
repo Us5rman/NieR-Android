@@ -601,6 +601,14 @@ class Launcher : Activity() {
     }
 
     private fun pageData() {
+        rows.actions(content, t("Optimizar bucles CPU", "CPU spin-loop optimizer"),
+                t("Analizar", "Analyze") to {
+                    withAccess {
+                        if (dataReady()) startActivity(Intent(this, ImportActivity::class.java)
+                                .putExtra(ImportActivity.EXTRA_SPIN_SCAN, true))
+                        else nextStep()
+                    }
+                })
         rows.actions(content, t("Reconstruir shaders", "Rebuild shaders"),
                 t("Reconstruir", "Rebuild") to {
                     withAccess {
