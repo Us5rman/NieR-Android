@@ -543,19 +543,35 @@ static bool fetched_range(bool indexed, const Cmd& c, uint64_t& lo, uint64_t& hi
 }
 
 bool draw_inputs(VkCommandBuffer cb, const ShaderInfo* vs, bool indexed, const Cmd& c, DrawInputs& in) {
-    // Vertex buffers: the bound ranges of the streams the vertex shader reads (the pipeline declares no others).
-    for (const ShaderIo& io : vs->refl.inputs)
-        if (io.location < g_state.attribs.size() && g_state.attribs[io.location].stream < 15)
-            in.used |= 1u << g_state.attribs[io.location].stream;
     // Only the bytes of the vertices the draw fetches (NieR binds whole vertex pools of several MB per draw: ~80 MB
     // a frame were copied, 1% of it the same as the last copy). The copy keeps its place in the stream, so the
-    // binding (offset - lo) and the vertex numbers do not change. Its effect buffer is bound from the same base with
-    // a size that grows draw by draw: each draw copied all of it again (~20 times a frame). In the prologue flight at
-    // 720p, controlled A/B: 123 -> 63 MB uploaded a frame, 16.5 -> 16.9 fps on the PC (PROGRESO). NX_VERTEX_TRIM=0: off.
+    // binding (offset - lo) and the vertex numbers do not change. NX_VERTEX_TRIM=0: off.
     static const bool trim = !(std::getenv("NX_VERTEX_TRIM") && std::getenv("NX_VERTEX_TRIM")[0] == '0');
     uint64_t lo = 0, hi = 0, inst_lo = 0, inst_hi = 0;
     // From the command, not `indexed`: draw_inputs_shared asks for the vertex streams of an indexed draw with false.
     const bool ranged = trim && !g_draw_untrimmed && fetched_range(c.op == Cmd::DrawElements, c, lo, hi, inst_lo, inst_hi);
+
+    // Collect used streams and their fetched attribute ranges in one pass, rather than rescanning shader inputs
+    // once for every stream below.
+    uint64_t stream_from[15], stream_end[15] = {};
+    std::fill(std::begin(stream_from), std::end(stream_from), UINT64_MAX);
+    for (const ShaderIo& io : vs->refl.inputs) {
+        if (io.location >= g_state.attribs.size()) continue;
+        const VertexAttrib& va = g_state.attribs[io.location];
+        const uint32_t s = va.stream;
+        if (s >= 15) continue;
+        in.used |= 1u << s;
+        if (!ranged || s >= g_state.streams.size()) continue;
+        const VertexStream& st = g_state.streams[s];
+        const uint64_t first = st.divisor ? inst_lo / st.divisor : lo;
+        const uint64_t last = st.divisor ? inst_hi / st.divisor : hi;
+        stream_from[s] = std::min(stream_from[s], first * st.stride + va.offset);
+        stream_end[s] = std::max(stream_end[s], last * st.stride + va.offset +
+                                  vk_block_bytes(vk_vertex_format(va.format)));
+    }
+    for (uint32_t s = 0; s < 15; s++)
+        if (stream_from[s] != UINT64_MAX) stream_from[s] &= ~uint64_t(255);
+
     for (uint32_t s = 0; s < 15; s++) {
         if (!(in.used >> s & 1)) continue;
         const Range& r = g_state.vertex_buffers[s];
@@ -564,16 +580,8 @@ bool draw_inputs(VkCommandBuffer cb, const ShaderInfo* vs, bool indexed, const C
         g_upload_kind = kUploadVertex;
         uint64_t from = 0, end = 0;
         if (ranged && size > 4096 && s < g_state.streams.size()) {
-            const VertexStream& st = g_state.streams[s];
-            from = UINT64_MAX;
-            for (const ShaderIo& io : vs->refl.inputs) {
-                if (io.location >= g_state.attribs.size() || g_state.attribs[io.location].stream != s) continue;
-                const VertexAttrib& va = g_state.attribs[io.location];
-                uint64_t first = st.divisor ? inst_lo / st.divisor : lo, last = st.divisor ? inst_hi / st.divisor : hi;
-                from = std::min(from, first * st.stride + va.offset);
-                end = std::max(end, last * st.stride + va.offset + vk_block_bytes(vk_vertex_format(va.format)));
-            }
-            from &= ~uint64_t(255);  // the attributes keep their alignment
+            from = stream_from[s];
+            end = stream_end[s];
         }
         static const uint64_t big = std::getenv("NX_LOG_BIG_VERTEX") ? std::strtoull(std::getenv("NX_LOG_BIG_VERTEX"), nullptr, 10) : 0;
         if (big && size >= big) {  // diagnosis: the large vertex ranges, what the draw fetches of them, GPU-written or not
