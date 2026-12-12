@@ -132,6 +132,8 @@ static bool spin_naps() {
 // clock reads) and the heat lowers everyone's clocks. A thread asking again within 20 us, 50 times in a row, is
 // spinning: let it sleep 0.5 ms (the loop keeps sub-millisecond precision against a 16.6 ms step).
 // Hades enables this by default; the experimental Peanuts mode opts other games in.
+std::atomic<uint64_t> g_tick_calls{0}, g_yield_calls{0}, g_sleep_calls{0};
+
 static void hle_get_system_tick(CPU& c) {
     if (KThread* t = spin_naps() ? t_self : nullptr) {
         uint64_t now = plat::monotonic_ns();
