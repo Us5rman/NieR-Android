@@ -579,7 +579,7 @@ bool draw_inputs(VkCommandBuffer cb, const ShaderInfo* vs, bool indexed, const C
         const uint64_t need = last * st.stride + va.offset + vk_block_bytes(vk_vertex_format(va.format));
         const bool w = whole && st.stride;
         stream_from[s] = std::min(stream_from[s], first * st.stride + (w ? 0 : va.offset));
-        stream_end[s] = std::max({stream_end[s], need, w ? (last + 1) * st.stride : 0ull});
+        stream_end[s] = std::max<uint64_t>({stream_end[s], need, w ? (last + 1) * st.stride : uint64_t(0)});
         stream_need[s] = std::max(stream_need[s], need);
     }
     for (uint32_t s = 0; s < 15; s++)
