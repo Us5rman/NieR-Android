@@ -29,6 +29,10 @@ struct KThread : KObject {
     uint32_t yields = 0;
     uint64_t last_yield_regs[10]{};
     bool have_yield_regs = false;
+    uint64_t yield_report_at = 0;
+    uint64_t yield_report_total = 0;
+    uint64_t yield_report_progress = 0;
+    uint64_t yield_report_backoff = 0;
     uint64_t last_tick_call = 0;  // nn::os::GetSystemTick back-off
     uint32_t tick_spins = 0;
     int prio = 44, core = 0;

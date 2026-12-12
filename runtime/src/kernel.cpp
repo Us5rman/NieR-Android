@@ -97,19 +97,31 @@ static bool spin_naps() {
             return e[0] == '1' ? 1 : 0;
         return -1;
     }();
-    if (override >= 0) return override != 0;
+    if (override >= 0) {
+        static std::atomic<bool> reported{false};
+        if (!reported.exchange(true, std::memory_order_relaxed))
+            log("cpu-opt: yield backoff override NX_SPIN_NAPS=%d", override);
+        return override != 0;
+    }
 
     // Refresh only when a live setting changes; no map lookup on every guest yield.
     static std::atomic<uint32_t> seen{0};
     static std::atomic<bool> enabled{false};
+    static std::atomic<int> reported_mode{-1};
     const uint32_t version = plat::live_version();
 
     if (seen.load(std::memory_order_acquire) != version) {
-        const bool on =
-            std::strcmp(nx::game::kInfo.id, "hades") == 0 ||
-            plat::live_env("NX_PEANUTS_MODE", "0") == "1";
+        const bool hades = std::strcmp(nx::game::kInfo.id, "hades") == 0;
+        const bool peanuts = plat::live_env("NX_PEANUTS_MODE", "0") == "1";
+        const bool on = hades || peanuts;
         enabled.store(on, std::memory_order_relaxed);
         seen.store(version, std::memory_order_release);
+
+        const int mode = on ? 1 : 0;
+        if (reported_mode.exchange(mode, std::memory_order_relaxed) != mode)
+            log("cpu-opt: yield backoff %s (source=%s)",
+                on ? "enabled" : "disabled",
+                hades ? "Hades default" : peanuts ? "NX_PEANUTS_MODE" : "default");
     }
 
     return enabled.load(std::memory_order_relaxed);
@@ -588,10 +600,33 @@ static void svc_impl(CPU& c, uint32_t imm, uint64_t pc) {
 
             if (now - t->last_yield > 2'000'000) t->yields = 0;
 
-            if (!spin_naps() || progressed || ++t->yields <= 32)
-                plat::yield();
-            else
+            const bool backoff_enabled = spin_naps();
+            ++t->yield_report_total;
+            if (progressed) ++t->yield_report_progress;
+
+            const bool nap = backoff_enabled && !progressed && ++t->yields > 32;
+            if (nap) {
+                ++t->yield_report_backoff;
                 plat::sleep_ns(500'000);
+            } else {
+                plat::yield();
+            }
+
+            // Per-thread summary every 30 seconds: keep logs useful without logging every yield.
+            if (!t->yield_report_at) t->yield_report_at = now + 30'000'000'000ull;
+            if (now >= t->yield_report_at) {
+                log("cpu-opt: yield stats thread=%llx handle=%x mode=%d total=%llu progress=%llu naps=%llu plain=%llu streak=%u",
+                    (unsigned long long)t->id, t->handle, backoff_enabled ? 1 : 0,
+                    (unsigned long long)t->yield_report_total,
+                    (unsigned long long)t->yield_report_progress,
+                    (unsigned long long)t->yield_report_backoff,
+                    (unsigned long long)(t->yield_report_total - t->yield_report_backoff),
+                    t->yields);
+                t->yield_report_total = 0;
+                t->yield_report_progress = 0;
+                t->yield_report_backoff = 0;
+                t->yield_report_at = now + 30'000'000'000ull;
+            }
 
             t->last_yield = plat::monotonic_ns();
             return;
