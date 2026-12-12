@@ -584,6 +584,15 @@ static void svc_impl(CPU& c, uint32_t imm, uint64_t pc) {
             // core, heating the phone). Past 32 yields in a row (each within 2 ms of the last), every yield sleeps
             // 0.5 ms until the thread does something else for a while.
             g_yield_calls.fetch_add(1, std::memory_order_relaxed);
+
+            // The default path is a plain host yield. Avoid clock reads, register
+            // comparisons and per-thread diagnostics unless backoff is enabled.
+            const bool backoff_enabled = spin_naps();
+            if (!backoff_enabled) {
+                plat::yield();
+                return;
+            }
+
             KThread* t = t_self;
             uint64_t now = plat::monotonic_ns();
 
@@ -600,7 +609,6 @@ static void svc_impl(CPU& c, uint32_t imm, uint64_t pc) {
 
             if (now - t->last_yield > 2'000'000) t->yields = 0;
 
-            const bool backoff_enabled = spin_naps();
             ++t->yield_report_total;
             if (progressed) ++t->yield_report_progress;
 
