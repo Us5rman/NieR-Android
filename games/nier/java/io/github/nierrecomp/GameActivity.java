@@ -29,10 +29,6 @@ import java.util.Map;
 
 /** NieR's retained game Activity, now hosting the ARM64/Vulkan runtime. */
 public class GameActivity extends Activity implements SurfaceHolder.Callback {
-    static {
-        System.loadLibrary("nier");
-    }
-
     private static native int nativeStart(String[] args, String[] env, String logPath, String cwd);
     private static native void nativeSetSurface(Surface surface);
     private static native void nativeLifecycle(int event);
@@ -157,6 +153,10 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().getDecorView().setSystemUiVisibility(immersiveFlags());
+
+        // One host per release: its profile is compiled in.
+        String title = Titles.of(Launcher.dataDir());
+        System.loadLibrary("nier_" + (Titles.supported(title) ? title : Titles.US));
 
         FrameLayout root = new FrameLayout(this);
         surfaceView = new SurfaceView(this);

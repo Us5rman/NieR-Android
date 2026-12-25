@@ -29,18 +29,22 @@ if(NX_HOST_NATIVE AND ANDROID)
 
     # The vendored host's CMake API is GAME=<title ID>, target nxhost. Avoid enabling optional
     # ZeroFG unless its actual source directory is available in this checkout.
-    set(GAME "010056B015FE8000" CACHE STRING "game profile" FORCE)
+    set(NX_GAMES "010056B015FE8000,0100B8E016F76000" CACHE STRING "game profiles" FORCE)
     if(NOT EXISTS "${NX_HOST_ROOT}/third_party/zerofg/CMakeLists.txt")
         set(NX_ZEROFG OFF CACHE BOOL "ZeroFG frame generation (not vendored)" FORCE)
     endif()
     add_subdirectory("${NX_HOST_ROOT}/app/host" "${CMAKE_BINARY_DIR}/native-host")
 
-    add_library(nier SHARED games/nier/android/nier_activity_bridge.cpp)
-    target_include_directories(nier PRIVATE
-        "${NX_HOST_ROOT}/engine/host/android" "${NX_HOST_ROOT}/engine/gfx/vk_android")
-    target_link_libraries(nier PRIVATE nxhost android log)
-    target_compile_options(nier PRIVATE -O2 -fvisibility=hidden -fno-semantic-interposition)
-    target_link_options(nier PRIVATE -Wl,-z,max-page-size=16384)
+    # One bridge and host pair per release; GameActivity loads the pair matching the extracted game.
+    string(REPLACE "," ";" NX_TITLES "${NX_GAMES}")
+    foreach(title ${NX_TITLES})
+        add_library(nier_${title} SHARED games/nier/android/nier_activity_bridge.cpp)
+        target_include_directories(nier_${title} PRIVATE
+            "${NX_HOST_ROOT}/engine/host/android" "${NX_HOST_ROOT}/engine/gfx/vk_android")
+        target_link_libraries(nier_${title} PRIVATE nxhost_${title} android log)
+        target_compile_options(nier_${title} PRIVATE -O2 -fvisibility=hidden -fno-semantic-interposition)
+        target_link_options(nier_${title} PRIVATE -Wl,-z,max-page-size=16384)
+    endforeach()
 
     # Keep the Java Importer API and existing NSP/XCI parser, but route it through the no-shader
     # adapter: ShaderPack consumes the imported ExeFS/RomFS directly.
@@ -61,7 +65,7 @@ if(NX_HOST_NATIVE AND ANDROID)
     target_compile_options(nxpack PRIVATE -O2 -fvisibility=hidden)
     target_link_options(nxpack PRIVATE -Wl,-z,max-page-size=16384)
 
-    message(STATUS "NX_HOST_NATIVE: building GAME=010056B015FE8000 with the host and packer")
+    message(STATUS "NX_HOST_NATIVE: building ${NX_GAMES} with the host and packer")
     return()
 endif()
 

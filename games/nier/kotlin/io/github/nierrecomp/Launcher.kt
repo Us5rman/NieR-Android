@@ -466,6 +466,7 @@ class Launcher : Activity() {
     override fun onResume() {
         super.onResume()
         refresh()
+        findFiles()
         ui.removeCallbacks(tick); ui.post(tick)
     }
 
@@ -708,6 +709,25 @@ class Launcher : Activity() {
                     "Ready to prepare: %s + %s. It writes the game with its update to Internal storage/%s and creates " +
                             "the native-code and Vulkan shader pack.", gameName(false), gameName(true), DATA)
         }
+    }
+
+    private var searching = false
+
+    private fun findFiles() {
+        if (searching || !hasAccess() || (hasImport() && dataReady())) return
+        searching = true
+        val context = applicationContext
+        Thread {
+            val changed = try { DataFinder.run(context, dataDir()) } catch (e: Exception) { false }
+            runOnUiThread {
+                searching = false
+                if (changed && !isDestroyed) {
+                    android.widget.Toast.makeText(this, t("Archivos encontrados y ordenados",
+                            "Game files found and put in place"), android.widget.Toast.LENGTH_SHORT).show()
+                    refresh()
+                }
+            }
+        }.start()
     }
 
     private fun refresh() {

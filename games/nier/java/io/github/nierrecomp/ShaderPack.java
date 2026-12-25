@@ -30,7 +30,6 @@ import java.util.zip.ZipInputStream;
  * upstream packer assets shipped with the APK and the app's JNI bridge to embedded CPython.
  */
 public final class ShaderPack {
-    private static final String GAME_ID = "010056B015FE8000";
     private static final Pattern VERSION_TOKEN = Pattern.compile("[0-9a-f]{16}");
     private static final String READY_FILE = ".runtime-ready";
     private static final int LOG_TAIL_BYTES = 8192;
@@ -130,6 +129,12 @@ public final class ShaderPack {
         } catch (IOException ignored) {
             // Only reclaims space.
         }
+        String gameId = Titles.of(data);
+        if (!Titles.supported(gameId)) {
+            throw failure("input", "This release is not supported (title " + (gameId.isEmpty() ? "unreadable" : gameId)
+                    + "). Supported: US and Asia.", null, null);
+        }
+
         File dump = new File(context.getFilesDir(), "dump");
         File base = new File(dump, "base");
         if (!mkdirs(base)) throw failure("dump", "Cannot create synthetic dump folder " + base, null, null);
@@ -165,7 +170,7 @@ public final class ShaderPack {
                 new LinkedHashMap<String, String>(), repo, logs, listener);
 
         Map<String, String> splitEnv = new LinkedHashMap<>();
-        splitEnv.put("DM_GAME", GAME_ID);
+        splitEnv.put("DM_GAME", gameId);
         splitEnv.put("DM_SPLIT_TARGETED", "1");
         // shader_split.py reads J (not DM_SPLIT_J) for its worker count.
         splitEnv.put("J", "1");
@@ -176,7 +181,7 @@ public final class ShaderPack {
                         psoPairs.getAbsolutePath()), splitEnv, repo, logs, listener);
 
         Map<String, String> vkEnv = new LinkedHashMap<>();
-        vkEnv.put("DM_GAME", GAME_ID);
+        vkEnv.put("DM_GAME", gameId);
         vkEnv.put("XLATE", "libdmsh_xlate.so");
         vkEnv.put("SPIRV_VAL", "libSPIRV-Tools-shared.so");
         vkEnv.put("DMSH_VK_RESULTS", new File(work, "results").getAbsolutePath());

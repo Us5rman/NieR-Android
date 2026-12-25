@@ -14,7 +14,6 @@
 #include "nximport.h"
 
 namespace {
-constexpr uint64_t kTitleId = 0x010056B015FE8000ull;
 std::atomic<bool> g_cancel{false};
 std::atomic<int> g_phase{0};
 std::atomic<int> g_done{0};
@@ -84,7 +83,7 @@ Java_io_github_nierrecomp_Importer_run(JNIEnv* env, jclass, jint base_fd, jstrin
 
     nxi::Options options;
     options.out_dir = output;
-    options.title_id = kTitleId;
+    options.title_id = 0;   // any release; the packer checks the title
     options.keep_exefs = true;
     options.cancel = &g_cancel;
     options.on_progress = [](const nxi::Progress& progress) {

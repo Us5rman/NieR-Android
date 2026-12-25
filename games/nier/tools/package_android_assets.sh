@@ -14,7 +14,7 @@ BUILD_WORK="$(cd "$1" && pwd)"
 ASSET_WORK="$2"
 ASSET_OUTPUT="$3"
 STAGE="$BUILD_WORK/stage"
-PROFILE=010056B015FE8000
+PROFILES="010056B015FE8000 0100B8E016F76000"
 
 for required in \
     "$STAGE/python/lib/python3.14" \
@@ -27,7 +27,7 @@ for required in \
 done
 
 rm -rf "$ASSET_WORK" "$ASSET_OUTPUT"
-mkdir -p "$ASSET_WORK/python" "$ASSET_WORK/repo/games/$PROFILE" "$ASSET_OUTPUT/pack"
+mkdir -p "$ASSET_WORK/python" "$ASSET_WORK/repo/games" "$ASSET_OUTPUT/pack"
 
 # The upstream Android runtime expects Python-home contents directly under <files>/pack/<token>/python.
 cp -a "$STAGE/python/." "$ASSET_WORK/python/"
@@ -41,7 +41,7 @@ cp -a "$STAGE/python/." "$ASSET_WORK/python/"
 cp -a "$VENDOR/scripts" "$ASSET_WORK/repo/scripts"
 cp -a "$VENDOR/packer" "$ASSET_WORK/repo/packer"
 cp -a "$VENDOR/games/game.py" "$ASSET_WORK/repo/games/game.py"
-cp -a "$VENDOR/games/$PROFILE" "$ASSET_WORK/repo/games/$PROFILE"
+for p in $PROFILES; do cp -a "$VENDOR/games/$p" "$ASSET_WORK/repo/games/$p"; done
 mkdir -p "$ASSET_WORK/repo/engine/gfx" "$ASSET_WORK/repo/engine/peanuts"
 cp -a "$VENDOR/engine/gfx/nvn" "$ASSET_WORK/repo/engine/gfx/nvn"
 cp -a "$VENDOR/engine/peanuts/reuse" "$ASSET_WORK/repo/engine/peanuts/reuse"
@@ -63,4 +63,4 @@ cp "$ASSET_WORK/tools.zip" "$ASSET_OUTPUT/pack/tools.zip"
 TOKEN="$(cat <(sha256sum "$ASSET_OUTPUT/pack/python.zip" "$ASSET_OUTPUT/pack/tools.zip") | sha256sum | cut -c1-16)"
 printf '%s\n' "$TOKEN" > "$ASSET_OUTPUT/pack/version.txt"
 [[ "$TOKEN" =~ ^[0-9a-f]{16}$ ]]
-printf 'runtime assets staged: token=%s profile=%s output=%s\n' "$TOKEN" "$PROFILE" "$ASSET_OUTPUT/pack"
+printf 'runtime assets staged: token=%s profiles=%s output=%s\n' "$TOKEN" "$PROFILES" "$ASSET_OUTPUT/pack"

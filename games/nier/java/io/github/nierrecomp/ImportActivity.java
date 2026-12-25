@@ -1,5 +1,8 @@
 package io.github.nierrecomp;
 
+import android.graphics.Color;
+import android.content.ClipboardManager;
+import android.content.ClipData;
 import android.widget.ScrollView;
 import android.view.Gravity;
 import android.content.res.ColorStateList;
@@ -32,7 +35,9 @@ public class ImportActivity extends Activity {
     volatile boolean packing;
     boolean test;
     boolean rebuild, failed;
-    private TextView percent;
+    private TextView percent, steps;
+    private Button copy;
+    private String details = "";
 
     String t(String spanish, String english) { return Lang.t(spanish, english); }
 
@@ -80,6 +85,11 @@ public class ImportActivity extends Activity {
         bar.setProgressBackgroundTintList(ColorStateList.valueOf(Yorha.INK_SOFT));
         bar.setScaleY(2f);
         root.addView(bar, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(16)));
+        steps = label(15, Yorha.INK_SOFT);
+        steps.setPadding(0, dp(12), 0, 0);
+        steps.setLineSpacing(dp(4), 1f);
+        showStep(-1);
+        root.addView(steps);
         status = label(15, Yorha.INK_DEEP);
         status.setPadding(0, dp(12), 0, dp(16));
         root.addView(status);
@@ -98,6 +108,20 @@ public class ImportActivity extends Activity {
             }
         });
         root.addView(back, new LinearLayout.LayoutParams(dp(220), dp(48)));
+
+        copy = new Button(this);
+        copy.setText(t("Copiar detalles", "Copy error details"));
+        copy.setTextColor(Yorha.INK_DEEP);
+        copy.setBackgroundColor(Color.TRANSPARENT);
+        copy.setVisibility(View.GONE);
+        copy.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE))
+                        .setPrimaryClip(ClipData.newPlainText("NieR", details));
+            }
+        });
+        root.addView(copy, new LinearLayout.LayoutParams(dp(220), dp(48)));
 
         ScrollView page = new ScrollView(this);
         page.setFillViewport(true);
@@ -121,6 +145,18 @@ public class ImportActivity extends Activity {
             running = false;
             ui.removeCallbacksAndMessages(null);
         }
+    }
+
+    private void showStep(int current) {
+        String[] names = {t("Comprobar archivos", "Check files"), t("Código del juego", "Game code"),
+                t("Analizar shaders", "Analyze shaders"), t("Compilar shaders", "Compile shaders"),
+                t("Empaquetar", "Package")};
+        StringBuilder text = new StringBuilder();
+        for (int i = 0; i < names.length; i++) {
+            if (i > 0) text.append('\n');
+            text.append(i < current ? "■  " : i == current ? "▶  " : "□  ").append(names[i]);
+        }
+        steps.setText(text);
     }
 
     private TextView label(int size, int color) {
@@ -216,8 +252,8 @@ public class ImportActivity extends Activity {
                         int[] range = packRange(stage);
                         boolean completed = message != null && message.startsWith("Completed ");
                         bar.setProgress(completed ? range[1] : range[0]);
-                        status.setText(t("Preparando paquete · ", "Packing · ") + stageLabel(stage) + ": "
-                                + (message == null ? "" : message));
+                        showStep(java.util.Arrays.asList("runtime", "code", "split", "vulkan", "pack").indexOf(stage));
+                        status.setText(stageLabel(stage));
                     }
                 });
             }
@@ -267,10 +303,18 @@ public class ImportActivity extends Activity {
                 if (failed) back.setText(t("Reintentar", "Try again"));
                 if (success) {
                     bar.setProgress(1000);
+                    showStep(5);
                     status.setText(successMessage);
                     setResult(RESULT_OK);
                 } else {
-                    status.setText(errorPrefix + error);
+                    details = errorPrefix + error;
+                    // The log tail and path are for bug reports, not for the screen.
+                    int cut = error.indexOf("; log tail:");
+                    String reason = cut < 0 ? error : error.substring(0, cut);
+                    int red = error.indexOf("[RED] ");
+                    if (red >= 0) reason = error.substring(red + 6).split("\\(log:|\n")[0];
+                    status.setText(errorPrefix + reason);
+                    copy.setVisibility(View.VISIBLE);
                 }
             }
         });
