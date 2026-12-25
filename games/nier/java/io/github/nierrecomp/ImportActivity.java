@@ -130,10 +130,6 @@ public class ImportActivity extends Activity {
         return view;
     }
 
-    private int dp(int value) {
-        return Math.round(value * getResources().getDisplayMetrics().density);
-    }
-
     void start() {
         final Uri base = Uri.parse(getIntent().getStringExtra(EXTRA_BASE));
         final Uri update = Uri.parse(getIntent().getStringExtra(EXTRA_UPDATE));
