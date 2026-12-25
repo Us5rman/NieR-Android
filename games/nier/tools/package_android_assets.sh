@@ -41,10 +41,12 @@ cp -a "$STAGE/python/." "$ASSET_WORK/python/"
 cp -a "$VENDOR/scripts" "$ASSET_WORK/repo/scripts"
 cp -a "$VENDOR/packer" "$ASSET_WORK/repo/packer"
 cp -a "$VENDOR/games/game.py" "$ASSET_WORK/repo/games/game.py"
+cp -a "$VENDOR/games/profile_guess.py" "$ASSET_WORK/repo/games/profile_guess.py"
 for p in $PROFILES; do cp -a "$VENDOR/games/$p" "$ASSET_WORK/repo/games/$p"; done
 mkdir -p "$ASSET_WORK/repo/engine/gfx" "$ASSET_WORK/repo/engine/peanuts"
 cp -a "$VENDOR/engine/gfx/nvn" "$ASSET_WORK/repo/engine/gfx/nvn"
 cp -a "$VENDOR/engine/peanuts/reuse" "$ASSET_WORK/repo/engine/peanuts/reuse"
+cp -a "$VENDOR/engine/peanuts/nsp_romfs.py" "$ASSET_WORK/repo/engine/peanuts/nsp_romfs.py"
 # Runtime source digests and the pinned toolchain expect these vendored dependencies at their original paths.
 # The on-device shader step reads only the translator sources; the rest is build-time code.
 mkdir -p "$ASSET_WORK/repo/third_party"
