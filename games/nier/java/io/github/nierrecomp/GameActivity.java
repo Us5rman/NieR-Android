@@ -3,6 +3,7 @@ package io.github.nierrecomp;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -187,7 +188,17 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     private void showStartupError(String message) {
         new AlertDialog.Builder(this).setTitle("NieR:Automata")
                 .setMessage("Could not start the Peanuts runtime.\n\n" + message)
-                .setPositiveButton("Back", (d, w) -> finish()).setOnCancelListener(d -> finish()).show();
+                .setPositiveButton("Back", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        finish();
+                    }
+                }).setOnCancelListener(new DialogInterface.OnCancelListener() {
+                    @Override
+                    public void onCancel(DialogInterface dialog) {
+                        finish();
+                    }
+                }).show();
     }
 
     private int immersiveFlags() {
