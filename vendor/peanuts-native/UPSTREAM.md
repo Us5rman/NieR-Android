@@ -1,6 +1,6 @@
 # Vendored Peanuts Native sources
 
-These files are copied verbatim from [igawa6/peanuts-native](https://github.com/igawa6/peanuts-native), commit `7e40b7708a16682d8d7983119bdab896d464d692`.
+These files are copied verbatim from [igawa6/peanuts-native](https://github.com/igawa6/peanuts-native), commit `7e40b7708a16682d8b7983119bdab896d464d692`.
 
 The subtree contains the Peanuts Android host build, CPU/Horizon host, NVN/Vulkan graphics runtime, Peanuts companion runtime, packing and shader translation tools, dependencies used by the Android host, and the NieR:Automata profile for title ID `010056B015FE8000`. The upstream `LICENSE`, `NOTICE`, `app/NOTICE.md`, and `third_party/README.md` are included here; retain these and the individual component licenses/source headers when building or redistributing.
 
