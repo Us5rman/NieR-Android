@@ -206,16 +206,16 @@ public final class PeanutsPack {
             if (!new File(staging, "python").isDirectory() || !new File(staging, "repo").isDirectory()) {
                 throw new IOException("runtime archives did not create python/ and repo/");
             }
-            try (OutputStream marker = new FileOutputStream(new File(staging, READY_FILE))) {
+            try (FileOutputStream marker = new FileOutputStream(new File(staging, READY_FILE))) {
                 marker.write(version.getBytes(StandardCharsets.US_ASCII));
                 marker.write('\n');
                 marker.flush();
                 marker.getFD().sync();
             }
             if (!staging.renameTo(destination)) throw new IOException("cannot atomically install " + staging + " as " + destination);
-        } catch (IOException | RuntimeException e) {
-            deleteTree(staging);
-            throw e;
+            } catch (IOException | RuntimeException e) {
+                deleteTree(staging);
+                throw e;
         }
         if (!runtimeReady(destination, version)) throw new IOException("installed runtime is incomplete at " + destination);
         return new File(destination, "repo");
