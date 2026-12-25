@@ -22,7 +22,7 @@ std::atomic<int> g_total{0};
 std::mutex g_error_mutex;
 std::string g_error;
 
-std::string jstring(JNIEnv* env, jstring value) {
+std::string java_string(JNIEnv* env, jstring value) {
     if (!value) return {};
     const char* chars = env->GetStringUTFChars(value, nullptr);
     if (!chars) return {};
@@ -56,11 +56,11 @@ Java_io_github_nierrecomp_Importer_run(JNIEnv* env, jclass, jint base_fd, jstrin
     g_total.store(0);
     set_error("");
 
-    const std::string base = jstring(env, base_name);
-    const std::string update = jstring(env, update_name);
-    const std::string prod_keys = jstring(env, keys_path);
-    const std::string title_keys = jstring(env, title_keys_path);
-    const std::string output = jstring(env, data_dir);
+    const std::string base = java_string(env, base_name);
+    const std::string update = java_string(env, update_name);
+    const std::string prod_keys = java_string(env, keys_path);
+    const std::string title_keys = java_string(env, title_keys_path);
+    const std::string output = java_string(env, data_dir);
     if (base.empty() || update.empty() || output.empty() || base_fd < 0 || update_fd < 0) {
         set_error("base, update, their readable file descriptors, and output directory are required");
         g_phase.store(0);
