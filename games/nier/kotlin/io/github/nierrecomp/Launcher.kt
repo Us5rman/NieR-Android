@@ -228,6 +228,39 @@ class Launcher : Activity() {
         startActivityForResult(i, PREPARE)
     }
 
+    private fun rebuildForPeanuts() {
+        withAccess {
+            if (!hasLegacyGameInputs()) {
+                AlertDialog.Builder(this)
+                    .setTitle(t("No se encontraron los datos importados", "Existing game data not found"))
+                    .setMessage(t(
+                        "Copia los archivos antiguos exefs/ y extract/romfs/ en Almacenamiento interno/NieR Automata, " +
+                                "o vuelve a elegir el juego base, la actualización 1.0.3 y tus claves.",
+                        "Copy the old exefs/ and extract/romfs/ files into Internal storage/NieR Automata, or select " +
+                                "the base game, update 1.0.3, and keys again."))
+                    .setNegativeButton(t("Cancelar", "Cancel"), null)
+                    .setPositiveButton(t("Elegir archivos", "Choose game files")) { _, _ -> nextStep() }
+                    .show()
+                return@withAccess
+            }
+            AlertDialog.Builder(this)
+                .setTitle(t("Reconstruir datos para Peanuts", "Rebuild game data for Peanuts"))
+                .setMessage(t(
+                    "Usa los archivos ya importados y vuelve a generar el código y los shaders Vulkan para este APK. " +
+                            "No vuelve a importar ni elimina los archivos del juego, las partidas o la configuración. " +
+                            "Deja la app abierta hasta que termine.",
+                    "Reuses the game files already imported and regenerates the code and Vulkan shaders for this APK. " +
+                            "It does not re-import or delete the game files, saves, or settings. Keep the app open until it finishes."))
+                .setNegativeButton(t("Cancelar", "Cancel"), null)
+                .setPositiveButton(t("Reconstruir", "Rebuild")) { _, _ ->
+                    val intent = Intent(this, ImportActivity::class.java)
+                        .putExtra(ImportActivity.EXTRA_REBUILD, true)
+                    startActivityForResult(intent, PREPARE)
+                }
+                .show()
+        }
+    }
+
     // The original import remains in place; Peanuts adds rewritten modules and its Vulkan shader library in peanuts-pack/.
     private fun missingData(): List<String> {
         val d = dataDir()
@@ -261,6 +294,12 @@ class Launcher : Activity() {
     }
 
     private fun dataReady(): Boolean = missingData().isEmpty() && wrongBuild() == null
+
+    private fun hasLegacyGameInputs(): Boolean {
+        val d = dataDir()
+        return File(d, "exefs/main").isFile && File(d, "exefs/main.npdm").isFile &&
+                File(d, "extract/romfs/data000.cpk").isFile && wrongBuild() == null
+    }
 
     private fun pick(request: Int, type: String, multiple: Boolean) {
         val i = Intent(Intent.ACTION_OPEN_DOCUMENT)
@@ -541,6 +580,10 @@ class Launcher : Activity() {
         val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56))
         lp.setMargins(0, dp(14), 0, 0)
         content.addView(play, lp)
+        rows.actions(content, t("Reconstruir datos para el nuevo APK", "Rebuild data for the new APK"),
+                t("Reconstruir", "Rebuild") to { rebuildForPeanuts() })
+        rows.note(content, t("Reutiliza los archivos del juego ya importados; no hace falta volver a seleccionarlos.",
+                "Reuses your already-imported game files; you do not need to select them again."))
     }
 
     private fun showFolderLayout() {
@@ -611,13 +654,8 @@ class Launcher : Activity() {
     }
 
     private fun pageData() {
-        rows.actions(content, t("Reconstruir el paquete nativo", "Rebuild native pack"),
-                t("Reconstruir", "Rebuild") to {
-                    withAccess {
-                        if (dataReady()) startActivity(Intent(this, ImportActivity::class.java).putExtra(ImportActivity.EXTRA_REBUILD, true))
-                        else nextStep()
-                    }
-                })
+        rows.actions(content, t("Reconstruir datos para Peanuts", "Rebuild game data for Peanuts"),
+                t("Reconstruir", "Rebuild") to { rebuildForPeanuts() })
         rows.actions(content, t("Partidas guardadas", "Saves"),
                 t("Importar", "Import") to { withAccess { askImport() } },
                 t("Exportar", "Export") to { withAccess { exportSaves() } })
