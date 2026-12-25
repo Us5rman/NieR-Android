@@ -27,7 +27,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-/** NieR's retained game Activity, now hosting the Peanuts ARM64/Vulkan runtime. */
+/** NieR's retained game Activity, now hosting the ARM64/Vulkan runtime. */
 public class GameActivity extends Activity implements SurfaceHolder.Callback {
     static {
         System.loadLibrary("nier");
@@ -67,7 +67,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     }
 
     // The NieR controls editor's existing NAME:x,y,r format is kept. Each named touch control is
-    // translated into the Peanuts host's native touch-control structure before the game starts.
+    // translated into the host's native touch-control structure before the game starts.
     private static void applyTouchConfig(Map<String, String> config) {
         float[][] points = new float[ControlsEditor.NAMES.length][];
         for (int i = 0; i < points.length; i++) points[i] = ControlsEditor.DEFAULTS[i].clone();
@@ -90,7 +90,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         float scale = 1f;
         try { scale = Math.max(50, Math.min(160, Integer.parseInt(config.get("NX_TOUCH_SIZE")))) / 100f; }
         catch (Exception ignored) { }
-        // Peanuts input_map.h / dm_input.h: NXT_BUTTON=0, NXT_STICK=1; Switch button bits.
+        // Host input_map.h / dm_input.h: NXT_BUTTON=0, NXT_STICK=1; Switch button bits.
         final int[] buttonBits = {1, 2, 4, 8, 128, 512, 64, 256, 2048, 1024, 8192, 32768, 4096, 16384, 0, 16, 32};
         final int[] kinds = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0};
         float[] nativeControls = new float[ControlsEditor.NAMES.length * 6];
@@ -121,12 +121,12 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             for (File version : versions) {
                 File candidate = new File(version, "dmsh_vk.lib");
                 if (version.isDirectory() && version.getName().startsWith("v-") && candidate.isFile()) {
-                    if (library != null) throw new IllegalStateException("More than one Peanuts Vulkan shader library was found");
+                    if (library != null) throw new IllegalStateException("More than one Vulkan shader library was found");
                     library = candidate;
                 }
             }
         }
-        if (library == null) throw new IllegalStateException("The Peanuts Vulkan shader library is missing");
+        if (library == null) throw new IllegalStateException("The Vulkan shader library is missing");
         romfs.mkdirs(); save.mkdirs(); temp.mkdirs();
         env.add("DM_ROMFS=" + romfs.getAbsolutePath());
         env.add("DM_SAVE=" + save.getAbsolutePath());
@@ -172,13 +172,13 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
         try {
             File data = Launcher.dataDir();
-            File pack = new File(data, "peanuts-pack");
+            File pack = new File(data, "runtime-pack");
             Map<String, String> config = Launcher.readConfig(new File(data, "config.txt"));
             applyTouchConfig(config);
             String[] env = runtimeEnvironment(data, pack, config);
             int rc = nativeStart(new String[] {"nier", pack.getAbsolutePath()}, env,
                     new File(data, "nx.log").getAbsolutePath(), data.getAbsolutePath());
-            if (rc != 0) throw new IllegalStateException("Peanuts host could not start (" + rc + ")");
+            if (rc != 0) throw new IllegalStateException("host could not start (" + rc + ")");
             hostStarted = true;
         } catch (Throwable error) {
             showStartupError(error.getMessage() == null ? error.getClass().getSimpleName() : error.getMessage());
@@ -187,7 +187,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
 
     private void showStartupError(String message) {
         new AlertDialog.Builder(this).setTitle("NieR:Automata")
-                .setMessage("Could not start the Peanuts runtime.\n\n" + message)
+                .setMessage("Could not start the runtime.\n\n" + message)
                 .setPositiveButton("Back", new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
@@ -288,7 +288,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
     }
 
     // The existing NieR controls editor remains authoritative for positions; this view only draws
-    // the controls from Peanuts' host API and forwards the same touch stream to that API.
+    // the controls from the host API and forwards the same touch stream to that API.
     private final class TouchOverlay extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final float density;
@@ -363,7 +363,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         }
     }
 
-    // Quit game: return to the launcher in a fresh process; the Peanuts host is one-shot per process.
+    // Quit game: return to the launcher in a fresh process; the host is one-shot per process.
     static void quitToLauncher(Activity from) {
         Intent launcher = new Intent(from, Launcher.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
         from.startActivity(new Intent(from, RestartActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

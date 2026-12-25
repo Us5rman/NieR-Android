@@ -55,3 +55,8 @@ BSD 2-Clause License. The full text is in [third_party/libadrenotools/LICENSE](t
 ## BCn Vulkan layer (libbcn_layer.so)
 
 Optional GPU BC texture transcoding layer, stripped build (third_party/bcn_layer). Check the upstream license before redistributing.
+
+## Peanuts Native, igawa6, davdxpx and contributors
+
+The Android host, renderer and packer (vendor/peanuts-native), from https://github.com/igawa6/peanuts-native.
+GPL-3.0-or-later. See vendor/peanuts-native/LICENSE, NOTICE and UPSTREAM.md.

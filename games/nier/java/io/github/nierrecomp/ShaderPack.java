@@ -26,19 +26,36 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 /**
- * Prepares Peanuts code and Vulkan shader artifacts from NieR's imported ExeFS/RomFS. It uses the
+ * Prepares native code and Vulkan shader artifacts from NieR's imported ExeFS/RomFS. It uses the
  * upstream packer assets shipped with the APK and the app's JNI bridge to embedded CPython.
  */
-public final class PeanutsPack {
+public final class ShaderPack {
     private static final String GAME_ID = "010056B015FE8000";
     private static final Pattern VERSION_TOKEN = Pattern.compile("[0-9a-f]{16}");
-    private static final String READY_FILE = ".peanuts-runtime-ready";
+    private static final String READY_FILE = ".runtime-ready";
     private static final int LOG_TAIL_BYTES = 8192;
 
     private static boolean nativeLibraryLoaded;
     private static String initializedPythonHome;
 
-    private PeanutsPack() {}
+    private ShaderPack() {}
+
+    /** Renames the folders of earlier builds so existing packs and caches are kept. */
+    public static void migrate(File data) {
+        String[][] names = {{"peanuts-pack", "runtime-pack"}, {"peanuts-work", "runtime-work"}};
+        for (String[] n : names) {
+            File from = new File(data, n[0]), to = new File(data, n[1]);
+            if (from.isDirectory() && !to.exists()) from.renameTo(to);
+        }
+    }
+
+    /** Removes everything generated from the extracted game. exefs/, extract/ and saves are never touched. */
+    public static synchronized void clean(Context context, File data) throws IOException {
+        migrate(data);
+        deleteTree(new File(data, "runtime-pack"));
+        deleteTree(new File(data, "runtime-work"));
+        deleteTree(new File(context.getFilesDir(), "dump"));
+    }
 
     /** Receives stable phase names: runtime, code, split, vulkan, and pack. */
     public interface StageListener {
@@ -71,7 +88,7 @@ public final class PeanutsPack {
     }
 
     /**
-     * Prepare dataDir/peanuts-pack from the imported NieR data. Call on a worker thread; each
+     * Prepare dataDir/runtime-pack from the imported NieR data. Call on a worker thread; each
      * native tool call blocks until that stage finishes.
      */
     public static synchronized Result prepare(Context context, File dataDir, StageListener listener)
@@ -86,15 +103,16 @@ public final class PeanutsPack {
             throw failure("input", "Cannot resolve the imported data directory", null, e);
         }
 
-        File work = new File(data, "peanuts-work");
+        migrate(data);
+        File work = new File(data, "runtime-work");
         File logs = new File(work, "logs");
         File tmp = new File(work, "tmp");
-        File pack = new File(data, "peanuts-pack");
+        File pack = new File(data, "runtime-pack");
         File pkg = new File(work, "pkg");
         File cache = new File(work, "cache");
         File splitResume = new File(work, "split-resume");
         if (!mkdirs(logs) || !mkdirs(tmp) || !mkdirs(pkg) || !mkdirs(cache)) {
-            throw failure("workspace", "Cannot create Peanuts workspace under " + work, null, null);
+            throw failure("workspace", "Cannot create workspace under " + work, null, null);
         }
 
         File exefs = new File(data, "exefs");
@@ -106,7 +124,13 @@ public final class PeanutsPack {
                     + exefs + ", romfs=" + romfs, new File(logs, "input.log"), null);
         }
 
-        File dump = new File(work, "dump");
+        // App-private storage supports symlinks, shared storage does not: this avoids copying the whole RomFS.
+        try {
+            deleteTree(new File(work, "dump"));   // the copy made by earlier builds
+        } catch (IOException ignored) {
+            // Only reclaims space.
+        }
+        File dump = new File(context.getFilesDir(), "dump");
         File base = new File(dump, "base");
         if (!mkdirs(base)) throw failure("dump", "Cannot create synthetic dump folder " + base, null, null);
         try {
@@ -122,12 +146,12 @@ public final class PeanutsPack {
 
         File repo;
         try {
-            notify(listener, "runtime", "Validating and extracting staged Peanuts assets");
+            notify(listener, "runtime", "Validating and extracting staged assets");
             repo = installRuntime(context.getApplicationContext(), logs);
             initializeNative(new File(repo.getParentFile(), "python"), logs);
         } catch (IOException | RuntimeException | UnsatisfiedLinkError e) {
             if (e instanceof PreparationException) throw (PreparationException) e;
-            throw failure("runtime", "Peanuts runtime is unavailable: " + e.getMessage(),
+            throw failure("runtime", "runtime is unavailable: " + e.getMessage(),
                     new File(logs, "native-init.log"), e);
         }
 
@@ -159,7 +183,8 @@ public final class PeanutsPack {
         vkEnv.put("DMSH_VK_ZSTD_LEVEL", "3");
         vkEnv.put("DMSH_VK_PROCS", "1");
         vkEnv.put("DMSH_VK_XLATE_J", "1");
-        vkEnv.put("J", "1");
+        // Validation and compression run off the GIL; translation itself stays at one call (XLATE_J).
+        vkEnv.put("J", Integer.toString(Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors() / 2))));
         vkEnv.put("WORK", tmp.getAbsolutePath());
         runTool("vulkan", "packer/vk_android_build.py", strings("--target", "vulkan", pkg.getAbsolutePath(),
                         cache.getAbsolutePath()), vkEnv, repo, logs, listener);
@@ -173,7 +198,7 @@ public final class PeanutsPack {
 
         if (!new File(pack, "pack.tsv").isFile()) {
             File log = new File(logs, "pack.log");
-            throw failure("pack", "Peanuts pack command succeeded but did not create " + new File(pack, "pack.tsv"), log, null);
+            throw failure("pack", "pack command succeeded but did not create " + new File(pack, "pack.tsv"), log, null);
         }
         notify(listener, "pack", "Runtime pack ready at " + pack.getAbsolutePath());
         return new Result(pack, work);
@@ -194,6 +219,8 @@ public final class PeanutsPack {
         File root = new File(context.getFilesDir(), "pack").getCanonicalFile();
         if (!mkdirs(root)) throw new IOException("cannot create runtime asset directory " + root);
         File destination = new File(root, version);
+        File[] old = root.listFiles();
+        if (old != null) for (File dir : old) if (!dir.getName().equals(version)) deleteTree(dir);
         if (runtimeReady(destination, version)) return new File(destination, "repo");
 
         File staging = new File(root, version + ".tmp");
@@ -282,12 +309,12 @@ public final class PeanutsPack {
             }
             int rc = init0(home);
             if (rc != 0) {
-                writeText(log, "Peanuts native init0 returned " + rc + " for Python home " + home + "\n");
+                writeText(log, "native init0 returned " + rc + " for Python home " + home + "\n");
                 throw new IOException("embedded CPython initialization failed (return " + rc + ")");
             }
             initializedPythonHome = home;
         } catch (UnsatisfiedLinkError e) {
-            writeText(log, "Could not load/call the Peanuts JNI bridge: " + e + "\n");
+            writeText(log, "Could not load/call the JNI bridge: " + e + "\n");
             throw e;
         }
     }
@@ -299,7 +326,7 @@ public final class PeanutsPack {
         try {
             String repoPath = repo.getCanonicalPath() + File.separator;
             if (!tool.getCanonicalPath().startsWith(repoPath) || !tool.isFile()) {
-                throw new IOException("required Peanuts tool is absent or outside the tools root: " + tool);
+                throw new IOException("required packer tool is absent or outside the tools root: " + tool);
             }
             notify(listener, stage, "Running " + relativeTool);
             try (FileOutputStream truncate = new FileOutputStream(log, false)) {
@@ -312,7 +339,7 @@ public final class PeanutsPack {
             }
             int rc = run0(tool.getAbsolutePath(), args.toArray(new String[0]), envPairs, log.getAbsolutePath());
             if (rc != 0) {
-                throw failure(stage, "Peanuts stage failed with exit code " + rc + logTail(log), log, null);
+                throw failure(stage, "stage failed with exit code " + rc + logTail(log), log, null);
             }
             notify(listener, stage, "Completed " + relativeTool);
         } catch (PreparationException e) {

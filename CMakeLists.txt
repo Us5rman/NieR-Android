@@ -6,44 +6,44 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # A separate Android host for the retained NieR app. This branch intentionally returns before
 # the legacy recompiler/runtime/NCE target setup below; the default non-Android build is unchanged.
-option(NX_PEANUTS_NATIVE "Build the Peanuts Android host and embedded packer for NieR" OFF)
-if(NX_PEANUTS_NATIVE AND ANDROID)
+option(NX_HOST_NATIVE "Build the Android host and embedded packer for NieR" OFF)
+if(NX_HOST_NATIVE AND ANDROID)
     if(NOT ANDROID_ABI STREQUAL "arm64-v8a")
-        message(FATAL_ERROR "NX_PEANUTS_NATIVE supports Android arm64-v8a only")
+        message(FATAL_ERROR "NX_HOST_NATIVE supports Android arm64-v8a only")
     endif()
 
-    set(NX_PEANUTS_ROOT "${CMAKE_SOURCE_DIR}/vendor/peanuts-native")
-    if(NOT EXISTS "${NX_PEANUTS_ROOT}/app/host/CMakeLists.txt")
-        message(FATAL_ERROR "Peanuts native source tree not found at ${NX_PEANUTS_ROOT}")
+    set(NX_HOST_ROOT "${CMAKE_SOURCE_DIR}/vendor/peanuts-native")
+    if(NOT EXISTS "${NX_HOST_ROOT}/app/host/CMakeLists.txt")
+        message(FATAL_ERROR "native source tree not found at ${NX_HOST_ROOT}")
     endif()
-    set(NX_PEANUTS_STAGE_DIR "${CMAKE_BINARY_DIR}/peanuts-native-stage/stage" CACHE PATH
+    set(NX_HOST_STAGE_DIR "${CMAKE_BINARY_DIR}/host-stage/stage" CACHE PATH
         "Output stage from vendor/peanuts-native/packer/android/build.sh")
-    set(NX_PEANUTS_PYTHON_INCLUDE "${CMAKE_BINARY_DIR}/peanuts-native-stage/py/prefix/include/python3.14" CACHE PATH
-        "CPython 3.14 headers produced by the upstream Peanuts Android build script")
-    if(NOT EXISTS "${NX_PEANUTS_STAGE_DIR}/lib/libpython3.14.so")
-        message(FATAL_ERROR "Missing staged CPython library: run packer/android/build.sh all into the Peanuts stage first")
+    set(NX_HOST_PYTHON_INCLUDE "${CMAKE_BINARY_DIR}/host-stage/py/prefix/include/python3.14" CACHE PATH
+        "CPython 3.14 headers produced by the upstream Android build script")
+    if(NOT EXISTS "${NX_HOST_STAGE_DIR}/lib/libpython3.14.so")
+        message(FATAL_ERROR "Missing staged CPython library: run packer/android/build.sh all into the stage first")
     endif()
-    if(NOT EXISTS "${NX_PEANUTS_PYTHON_INCLUDE}/Python.h")
-        message(FATAL_ERROR "Missing staged CPython headers at ${NX_PEANUTS_PYTHON_INCLUDE}")
+    if(NOT EXISTS "${NX_HOST_PYTHON_INCLUDE}/Python.h")
+        message(FATAL_ERROR "Missing staged CPython headers at ${NX_HOST_PYTHON_INCLUDE}")
     endif()
 
     # The vendored host's CMake API is GAME=<title ID>, target nxhost. Avoid enabling optional
     # ZeroFG unless its actual source directory is available in this checkout.
-    set(GAME "010056B015FE8000" CACHE STRING "Peanuts game profile" FORCE)
-    if(NOT EXISTS "${NX_PEANUTS_ROOT}/third_party/zerofg/CMakeLists.txt")
+    set(GAME "010056B015FE8000" CACHE STRING "game profile" FORCE)
+    if(NOT EXISTS "${NX_HOST_ROOT}/third_party/zerofg/CMakeLists.txt")
         set(NX_ZEROFG OFF CACHE BOOL "ZeroFG frame generation (not vendored)" FORCE)
     endif()
-    add_subdirectory("${NX_PEANUTS_ROOT}/app/host" "${CMAKE_BINARY_DIR}/peanuts-host")
+    add_subdirectory("${NX_HOST_ROOT}/app/host" "${CMAKE_BINARY_DIR}/native-host")
 
     add_library(nier SHARED games/nier/android/nier_activity_bridge.cpp)
     target_include_directories(nier PRIVATE
-        "${NX_PEANUTS_ROOT}/engine/host/android" "${NX_PEANUTS_ROOT}/engine/gfx/vk_android")
+        "${NX_HOST_ROOT}/engine/host/android" "${NX_HOST_ROOT}/engine/gfx/vk_android")
     target_link_libraries(nier PRIVATE nxhost android log)
     target_compile_options(nier PRIVATE -O2 -fvisibility=hidden -fno-semantic-interposition)
     target_link_options(nier PRIVATE -Wl,-z,max-page-size=16384)
 
     # Keep the Java Importer API and existing NSP/XCI parser, but route it through the no-shader
-    # adapter: PeanutsPack consumes the imported ExeFS/RomFS directly.
+    # adapter: ShaderPack consumes the imported ExeFS/RomFS directly.
     set(NX_IMPORTER_DIR "${CMAKE_SOURCE_DIR}/android/wonder/importer")
     add_library(nierimport SHARED games/nier/android/nier_import_nx_jni.cpp
         "${NX_IMPORTER_DIR}/nximport.cpp" "${NX_IMPORTER_DIR}/nxcrypto.cpp")
@@ -53,15 +53,15 @@ if(NX_PEANUTS_NATIVE AND ANDROID)
     target_link_options(nierimport PRIVATE -Wl,-z,max-page-size=16384)
 
     # dm_pack.c is the upstream CPython runner; the compatibility source exports this app's
-    # PeanutsPack JNI class while forwarding to dm_pack_init/run/interrupt unchanged.
-    add_library(nxpack SHARED "${NX_PEANUTS_ROOT}/packer/android/dm_pack.c"
-        games/nier/android/peanuts_pack_jni.cpp)
-    target_include_directories(nxpack PRIVATE "${NX_PEANUTS_ROOT}/packer/android" "${NX_PEANUTS_PYTHON_INCLUDE}")
-    target_link_libraries(nxpack PRIVATE "${NX_PEANUTS_STAGE_DIR}/lib/libpython3.14.so" android log dl)
+    # ShaderPack JNI class while forwarding to dm_pack_init/run/interrupt unchanged.
+    add_library(nxpack SHARED "${NX_HOST_ROOT}/packer/android/dm_pack.c"
+        games/nier/android/pack_jni.cpp)
+    target_include_directories(nxpack PRIVATE "${NX_HOST_ROOT}/packer/android" "${NX_HOST_PYTHON_INCLUDE}")
+    target_link_libraries(nxpack PRIVATE "${NX_HOST_STAGE_DIR}/lib/libpython3.14.so" android log dl)
     target_compile_options(nxpack PRIVATE -O2 -fvisibility=hidden)
     target_link_options(nxpack PRIVATE -Wl,-z,max-page-size=16384)
 
-    message(STATUS "NX_PEANUTS_NATIVE: building GAME=010056B015FE8000 with the Peanuts host and packer")
+    message(STATUS "NX_HOST_NATIVE: building GAME=010056B015FE8000 with the host and packer")
     return()
 endif()
 

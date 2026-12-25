@@ -1,4 +1,4 @@
-// JNI bridge for the retained NieR Android app and the vendored Peanuts Native host.
+// JNI bridge for the retained NieR Android app and the vendored native host.
 #include <android/log.h>
 #include <android/native_window_jni.h>
 #include <jni.h>
@@ -80,7 +80,7 @@ void* host_thread(void* opaque) {
     for (std::string& arg : request.args) argv.push_back(arg.data());
     argv.push_back(nullptr);
     const int result = nxhost_main(static_cast<int>(request.args.size()), argv.data());
-    __android_log_print(ANDROID_LOG_INFO, kTag, "Peanuts host returned %d", result);
+    __android_log_print(ANDROID_LOG_INFO, kTag, "Native host returned %d", result);
     return nullptr;
 }
 

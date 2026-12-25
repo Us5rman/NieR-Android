@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Package the stage emitted by vendor/peanuts-native/packer/android/build.sh for PeanutsPack.
+# Package the stage emitted by vendor/peanuts-native/packer/android/build.sh for ShaderPack.
 # Build work lives under WORK_DIR; APK assets are written separately to ASSET_DIR/pack.
 set -euo pipefail
 
@@ -23,7 +23,7 @@ for required in \
     "$STAGE/lib/libcra.so" \
     "$STAGE/lib/libdmsh_xlate.so" \
     "$STAGE/lib/libSPIRV-Tools-shared.so"; do
-    [[ -e "$required" ]] || { echo "missing upstream Peanuts build output: $required" >&2; exit 1; }
+    [[ -e "$required" ]] || { echo "missing upstream build output: $required" >&2; exit 1; }
 done
 
 rm -rf "$ASSET_WORK" "$ASSET_OUTPUT"
@@ -46,7 +46,11 @@ mkdir -p "$ASSET_WORK/repo/engine/gfx" "$ASSET_WORK/repo/engine/peanuts"
 cp -a "$VENDOR/engine/gfx/nvn" "$ASSET_WORK/repo/engine/gfx/nvn"
 cp -a "$VENDOR/engine/peanuts/reuse" "$ASSET_WORK/repo/engine/peanuts/reuse"
 # Runtime source digests and the pinned toolchain expect these vendored dependencies at their original paths.
-cp -a "$VENDOR/third_party" "$ASSET_WORK/repo/third_party"
+# The on-device shader step reads only the translator sources; the rest is build-time code.
+mkdir -p "$ASSET_WORK/repo/third_party"
+cp -a "$VENDOR/third_party/ryujinx" "$VENDOR/third_party/README.md" "$ASSET_WORK/repo/third_party/"
+# Desktop (Windows/macOS) translator binaries and tests cannot run on Android.
+rm -rf "$ASSET_WORK/repo/packer/dmsh_xlate_bin" "$ASSET_WORK/repo/packer/spirv_cross_bin" "$ASSET_WORK/repo/packer/tests"
 find "$ASSET_WORK/repo" -type d -name __pycache__ -prune -exec rm -rf {} +
 find "$ASSET_WORK/repo" -type f -name '*.pyc' -delete
 (
@@ -59,4 +63,4 @@ cp "$ASSET_WORK/tools.zip" "$ASSET_OUTPUT/pack/tools.zip"
 TOKEN="$(cat <(sha256sum "$ASSET_OUTPUT/pack/python.zip" "$ASSET_OUTPUT/pack/tools.zip") | sha256sum | cut -c1-16)"
 printf '%s\n' "$TOKEN" > "$ASSET_OUTPUT/pack/version.txt"
 [[ "$TOKEN" =~ ^[0-9a-f]{16}$ ]]
-printf 'Peanuts runtime assets staged: token=%s profile=%s output=%s\n' "$TOKEN" "$PROFILE" "$ASSET_OUTPUT/pack"
+printf 'runtime assets staged: token=%s profile=%s output=%s\n' "$TOKEN" "$PROFILE" "$ASSET_OUTPUT/pack"

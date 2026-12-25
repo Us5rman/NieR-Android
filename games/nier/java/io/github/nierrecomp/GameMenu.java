@@ -31,7 +31,7 @@ public class GameMenu extends Activity {
     static final String[] LIVE_KEYS = {"NX_TOUCH_SHOW", "NX_TOUCH_HIDE", "NX_TOUCH_SIZE", "NX_TOUCH_OPACITY",
             "NX_STICK_SENSITIVITY", "NX_CAMERA_SENSITIVITY", "NX_TOUCH_LAYOUT", "NX_TOUCH_MIRROR", "NX_SHADOWS",
             "NX_DISABLE_BLOOM", "NX_MIN_RENDERER", "NX_SHOW_FPS", "NX_STAT_ALL", "NX_STAT_RENDERED", "NX_STAT_SHOWN", "NX_STAT_FRAMETIME", "NX_STAT_GPU", "NX_STAT_CPU",
-            "NX_PEANUTS_MODE", "NX_STAT_RAM", "NX_STAT_APP", "NX_STAT_VRAM", "NX_STAT_SIZE"};
+            "NX_BOOST_MODE", "NX_STAT_RAM", "NX_STAT_APP", "NX_STAT_VRAM", "NX_STAT_SIZE"};
 
     Map<String, String> config;
     LinearLayout list;
@@ -120,8 +120,8 @@ public class GameMenu extends Activity {
         });
 
         section(t("CPU", "CPU"));
-        cycle(t("Modo Peanuts (experimental)", "Peanuts Mode (experimental)"),
-                "NX_PEANUTS_MODE", "0",
+        cycle(t("Modo turbo (experimental)", "Boost Mode (experimental)"),
+                "NX_BOOST_MODE", "0",
                 new String[] {"0", "1"},
                 new String[] {t("Desactivado", "Off"), t("Activado", "On")});
         note(t("Activa la reducción de espera repetitiva de CPU. Desactívalo si el juego va más lento.",

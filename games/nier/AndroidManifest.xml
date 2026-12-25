@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- NieR:Automata: its retained Java app and importer host Peanuts Native through a Vulkan SurfaceView in libnier.so.
+<!-- NieR:Automata: its retained Java app and importer host the native host through a Vulkan SurfaceView in libnier.so.
      The home screen (games/nier/kotlin: Launcher.kt) writes config.txt. Game data lives in Internal storage/NieR Automata,
      which needs all-files access: prepared on the phone once (ImportActivity) from the player's own base game, update
      1.0.3 and keys, or copied there from the PC (the same layout as private/nier). -->
@@ -60,7 +60,7 @@
             android:process=":restart"
             android:excludeFromRecents="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-        <!-- The game and its Peanuts SurfaceView. Exported: test runs can start it directly with adb. -->
+        <!-- The game and its SurfaceView. Exported: test runs can start it directly with adb. -->
         <activity
             android:name=".GameActivity"
             android:exported="true"
@@ -72,7 +72,7 @@
             android:authorities="io.github.nierrecomp.logprovider"
             android:exported="false"
             android:grantUriPermissions="true" />
-        <!-- Prepares the game once: imports base/update files, then runs the Peanuts code rewriter and Vulkan shader tools
+        <!-- Prepares the game once: imports base/update files, then runs the code rewriter and Vulkan shader tools
              in the dedicated import process (libnierimport.so + libnxpack.so). -->
         <activity
             android:name=".ImportActivity"

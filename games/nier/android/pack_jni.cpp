@@ -1,5 +1,5 @@
 // Compatibility JNI exports for the retained app package. The upstream dm_pack.c API and
-// interpreter behavior stay unchanged; only its original dev.peanuts.app JNI class is bridged.
+// interpreter behavior stay unchanged; only its original upstream JNI class is bridged.
 #include <jni.h>
 
 #include <string>
@@ -32,13 +32,13 @@ std::vector<std::string> copy_array(JNIEnv* env, jobjectArray values) {
 }  // namespace
 
 extern "C" JNIEXPORT jint JNICALL
-Java_io_github_nierrecomp_PeanutsPack_init0(JNIEnv* env, jclass, jstring python_home) {
+Java_io_github_nierrecomp_ShaderPack_init0(JNIEnv* env, jclass, jstring python_home) {
     const std::string home = copy_string(env, python_home);
     return dm_pack_init(home.c_str());
 }
 
 extern "C" JNIEXPORT jint JNICALL
-Java_io_github_nierrecomp_PeanutsPack_run0(JNIEnv* env, jclass, jstring tool, jobjectArray args,
+Java_io_github_nierrecomp_ShaderPack_run0(JNIEnv* env, jclass, jstring tool, jobjectArray args,
                                            jobjectArray env_pairs, jstring log_path) {
     const std::string tool_path = copy_string(env, tool);
     const std::string log = copy_string(env, log_path);
@@ -56,6 +56,6 @@ Java_io_github_nierrecomp_PeanutsPack_run0(JNIEnv* env, jclass, jstring tool, jo
 }
 
 extern "C" JNIEXPORT jint JNICALL
-Java_io_github_nierrecomp_PeanutsPack_interrupt0(JNIEnv*, jclass) {
+Java_io_github_nierrecomp_ShaderPack_interrupt0(JNIEnv*, jclass) {
     return dm_pack_interrupt();
 }

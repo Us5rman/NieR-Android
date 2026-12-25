@@ -1,5 +1,8 @@
 package io.github.nierrecomp;
 
+import android.widget.ScrollView;
+import android.view.Gravity;
+import android.content.res.ColorStateList;
 import android.app.Activity;
 import android.net.Uri;
 import android.os.Bundle;
@@ -16,10 +19,10 @@ import android.widget.TextView;
 
 import java.io.File;
 
-/** Prepares imported NieR game data and builds its Peanuts runtime pack in the import process. */
+/** Prepares imported NieR game data and builds its runtime pack in the import process. */
 public class ImportActivity extends Activity {
     static final String EXTRA_BASE = "base", EXTRA_BASE_NAME = "base_name", EXTRA_UPDATE = "update",
-            EXTRA_UPDATE_NAME = "update_name", EXTRA_TEST = "test", EXTRA_REBUILD = "rebuild";
+            EXTRA_UPDATE_NAME = "update_name", EXTRA_TEST = "test", EXTRA_REBUILD = "rebuild", EXTRA_FORCE = "force";
 
     TextView status;
     ProgressBar bar;
@@ -28,7 +31,8 @@ public class ImportActivity extends Activity {
     volatile boolean running;
     volatile boolean packing;
     boolean test;
-    boolean rebuild;
+    boolean rebuild, failed;
+    private TextView percent;
 
     String t(String spanish, String english) { return Lang.t(spanish, english); }
 
@@ -38,54 +42,68 @@ public class ImportActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Yorha.PAPER);
-        int pad = dp(32);
-        root.setPadding(pad, pad, pad, pad);
-        TextView title = new TextView(this);
+        root.setGravity(Gravity.CENTER_VERTICAL);
+        root.setPadding(dp(32), dp(20), dp(32), dp(20));
+
         rebuild = getIntent().getBooleanExtra(EXTRA_REBUILD, false);
-        title.setText(rebuild
-                ? t("Preparando de nuevo el paquete", "Rebuilding the Peanuts pack")
+        TextView title = label(24, Yorha.INK_DEEP);
+        title.setText(rebuild ? t("Reconstruyendo el juego", "Rebuilding the game")
                 : t("Preparando el juego", "Preparing the game"));
-        title.setTextColor(Yorha.INK_DEEP);
-        title.setTextSize(22);
         title.setTypeface(Yorha.FONT_BOLD);
         root.addView(title);
-        TextView note = new TextView(this);
-        if (rebuild) note.setText(t("Vuelve a preparar el paquete a partir de los datos del juego ya importados. "
-                        + "No se vuelven a pedir los archivos ni se modifican las partidas o la configuración.",
-                "Rebuilds the runtime pack from the game data already imported. No game files are requested again, "
-                        + "and save/config data is preserved."));
-        else note.setText(t("Solo hace falta una vez. Deja la app abierta hasta que termine: importa el juego con su "
-                        + "actualización y prepara el paquete de ejecución.",
-                "This is needed only once. Keep the app open until it ends: the game and its update are imported, "
-                        + "then the runtime pack is prepared."));
-        note.setTextColor(Yorha.INK_SOFT);
-        note.setTextSize(15);
-        note.setPadding(0, dp(8), 0, dp(20));
+        TextView note = label(14, Yorha.INK_SOFT);
+        note.setText(rebuild ? t("Usa los archivos ya extraídos. Las partidas y los ajustes no cambian.",
+                        "Uses your extracted files. Saves and settings stay as they are.")
+                : t("Solo hace falta una vez. Deja la app abierta hasta que termine.",
+                        "Needed only once. Keep the app open until it finishes."));
+        note.setPadding(0, dp(4), 0, dp(16));
         root.addView(note);
-        bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        root.addView(new DotBorder(this));
+
+        percent = label(40, Yorha.INK_DEEP);
+        percent.setTypeface(Yorha.FONT_BOLD);
+        percent.setPadding(0, dp(12), 0, dp(4));
+        percent.setText("0%");
+        root.addView(percent);
+        bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal) {
+            @Override
+            public synchronized void setProgress(int value) {
+                super.setProgress(value);
+                if (percent != null) percent.setText(value / 10 + "%");
+            }
+        };
         bar.setMax(1000);
-        root.addView(bar, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(24)));
-        status = new TextView(this);
-        status.setTextColor(Yorha.INK_DEEP);
-        status.setTextSize(17);
-        status.setPadding(0, dp(12), 0, dp(12));
+        bar.setProgressTintList(ColorStateList.valueOf(Yorha.INK_DEEP));
+        bar.setProgressBackgroundTintList(ColorStateList.valueOf(Yorha.INK_SOFT));
+        bar.setScaleY(2f);
+        root.addView(bar, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(16)));
+        status = label(15, Yorha.INK_DEEP);
+        status.setPadding(0, dp(12), 0, dp(16));
         root.addView(status);
+
         back = new Button(this);
-        back.setAllCaps(false);
-        back.setTextSize(18);
+        back.setAllCaps(true);
+        back.setTextColor(Yorha.PAPER);
+        back.setBackgroundColor(Yorha.INK_DEEP);
         back.setText(t("Volver", "Back"));
         back.setVisibility(View.GONE);
         back.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                finish();
+                if (failed) recreate();
+                else finish();
             }
         });
-        root.addView(back);
-        setContentView(root);
+        root.addView(back, new LinearLayout.LayoutParams(dp(220), dp(48)));
+
+        ScrollView page = new ScrollView(this);
+        page.setFillViewport(true);
+        page.setBackground(new PaperDrawable());
+        page.addView(root);
+        setContentView(page);
         if (getIntent().getBooleanExtra(EXTRA_TEST, false)) startTest();
         else if (rebuild) startRebuild();
         else start();
@@ -103,6 +121,17 @@ public class ImportActivity extends Activity {
             running = false;
             ui.removeCallbacksAndMessages(null);
         }
+    }
+
+    private TextView label(int size, int color) {
+        TextView view = new TextView(this);
+        view.setTextSize(size);
+        view.setTextColor(color);
+        return view;
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
     void start() {
@@ -138,11 +167,11 @@ public class ImportActivity extends Activity {
                             public void run() {
                                 if (running) {
                                     bar.setProgress(600);
-                                    status.setText(t("Preparando el paquete Peanuts…", "Preparing the Peanuts pack…"));
+                                    status.setText(t("Preparando el paquete…", "Preparing the pack…"));
                                 }
                             }
                         });
-                        PeanutsPack.prepare(appContext, data, packListener());
+                        ShaderPack.prepare(appContext, data, packListener());
                         rc = packResult;
                     }
                 } catch (Throwable e) {
@@ -167,8 +196,9 @@ public class ImportActivity extends Activity {
             public void run() {
                 String error = "";
                 try {
+                    if (getIntent().getBooleanExtra(EXTRA_FORCE, false)) ShaderPack.clean(appContext, data);
                     // Reuse data/exefs and data/extract/romfs in place. Do not re-import or clear user data.
-                    PeanutsPack.prepare(appContext, data, packListener());
+                    ShaderPack.prepare(appContext, data, packListener());
                 } catch (Throwable e) {
                     error = errorMessage(e);
                 }
@@ -179,8 +209,8 @@ public class ImportActivity extends Activity {
         }, "nier-pack-rebuild").start();
     }
 
-    PeanutsPack.StageListener packListener() {
-        return new PeanutsPack.StageListener() {
+    ShaderPack.StageListener packListener() {
+        return new ShaderPack.StageListener() {
             @Override
             public void onStageChanged(final String stage, final String message) {
                 ui.post(new Runnable() {
@@ -222,8 +252,8 @@ public class ImportActivity extends Activity {
     }
 
     String errorMessage(Throwable error) {
-        if (error instanceof PeanutsPack.PreparationException) {
-            PeanutsPack.PreparationException preparation = (PeanutsPack.PreparationException) error;
+        if (error instanceof ShaderPack.PreparationException) {
+            ShaderPack.PreparationException preparation = (ShaderPack.PreparationException) error;
             return t("Fase ", "Stage ") + preparation.stage + ": " + preparation.getMessage();
         }
         String message = error.getMessage();
@@ -237,6 +267,8 @@ public class ImportActivity extends Activity {
                 running = false;
                 packing = false;
                 back.setVisibility(View.VISIBLE);
+                failed = !success;
+                if (failed) back.setText(t("Reintentar", "Try again"));
                 if (success) {
                     bar.setProgress(1000);
                     status.setText(successMessage);

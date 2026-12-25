@@ -1,5 +1,5 @@
 // The phone-side importer writes the player's selected base game and update into the data folder
-// consumed by the NieR runtime. PeanutsPack prepares the runtime pack from the imported files in Java.
+// consumed by the NieR runtime. ShaderPack prepares the runtime pack from the imported files in Java.
 #include <fcntl.h>
 #include <jni.h>
 #include <sys/stat.h>
@@ -79,13 +79,13 @@ int run(int base_fd, const std::string& base_name, int update_fd, const std::str
     if (tfd >= 0) close(tfd);
     if (rc != 0) return fail(err.empty() ? "game import failed" : err);
 
-    // PeanutsPack's synthetic dump requires both the executable and NPDM metadata.
+    // ShaderPack's synthetic dump requires both the executable and NPDM metadata.
     g_phase = 2;
     g_done = 0;
     g_total = 0;
     const std::string exefs = data_dir + "/exefs/";
     if (!is_regular_file(exefs + "main")) return fail("the import did not produce exefs/main");
-    if (!is_regular_file(exefs + "main.npdm")) return fail("the import did not produce exefs/main.npdm, required by the Peanuts packer");
+    if (!is_regular_file(exefs + "main.npdm")) return fail("the import did not produce exefs/main.npdm, required by the packer");
 
     g_phase = 3;
     return 0;

@@ -112,8 +112,8 @@ static bool spin_naps() {
 
     if (seen.load(std::memory_order_acquire) != version) {
         const bool hades = std::strcmp(nx::game::kInfo.id, "hades") == 0;
-        const bool peanuts = plat::live_env("NX_PEANUTS_MODE", "0") == "1";
-        const bool on = hades || peanuts;
+        const bool boost = plat::live_env("NX_BOOST_MODE", "0") == "1";
+        const bool on = hades || boost;
         enabled.store(on, std::memory_order_relaxed);
         seen.store(version, std::memory_order_release);
 
@@ -121,7 +121,7 @@ static bool spin_naps() {
         if (reported_mode.exchange(mode, std::memory_order_relaxed) != mode)
             log("cpu-opt: yield backoff %s (source=%s)",
                 on ? "enabled" : "disabled",
-                hades ? "Hades default" : peanuts ? "NX_PEANUTS_MODE" : "default");
+                hades ? "Hades default" : boost ? "NX_BOOST_MODE" : "default");
     }
 
     return enabled.load(std::memory_order_relaxed);
@@ -131,7 +131,7 @@ static bool spin_naps() {
 // due: on the Switch that thread owns a core, on a phone it pins a big core at 100% (80% of that thread's time was
 // clock reads) and the heat lowers everyone's clocks. A thread asking again within 20 us, 50 times in a row, is
 // spinning: let it sleep 0.5 ms (the loop keeps sub-millisecond precision against a 16.6 ms step).
-// Hades enables this by default; the experimental Peanuts mode opts other games in.
+// Hades enables this by default; the experimental Boost mode opts other games in.
 std::atomic<uint64_t> g_tick_calls{0}, g_yield_calls{0}, g_sleep_calls{0};
 
 static void hle_get_system_tick(CPU& c) {
@@ -598,7 +598,7 @@ static void svc_impl(CPU& c, uint32_t imm, uint64_t pc) {
             KThread* t = t_self;
             uint64_t now = plat::monotonic_ns();
 
-            // Peanuts-style progress check: YieldThread preserves x19-x28.
+            // Cooperative progress check: YieldThread preserves x19-x28.
             // If these registers changed, the guest did useful work between yields.
             const bool progressed =
                 !t->have_yield_regs ||

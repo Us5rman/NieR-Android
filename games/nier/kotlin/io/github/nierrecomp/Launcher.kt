@@ -69,15 +69,12 @@ class Launcher : Activity() {
     private lateinit var paper: PaperDrawable
     private var glitchTargets: List<android.view.View> = emptyList()
     private val ui = android.os.Handler(android.os.Looper.getMainLooper())
-    private var phase = 0f
     private var nextGlitch = 0L
     private val tick = object : Runnable {
         override fun run() {
-            phase = (phase + 0.00125f) % 1f
-            paper.phase = phase
             val now = android.os.SystemClock.uptimeMillis()
             if (now >= nextGlitch) { glitch(); nextGlitch = now + 3500 + kotlin.random.Random.nextLong(4500) }
-            ui.postDelayed(this, 50)
+            ui.postDelayed(this, 500)
         }
     }
 
@@ -228,54 +225,56 @@ class Launcher : Activity() {
         startActivityForResult(i, PREPARE)
     }
 
-    private fun rebuildForPeanuts() {
+    private fun confirmRebuild(force: Boolean) {
         withAccess {
-            if (!hasLegacyGameInputs()) {
-                AlertDialog.Builder(this)
-                    .setTitle(t("No se encontraron los datos importados", "Existing game data not found"))
-                    .setMessage(t(
-                        "Copia los archivos antiguos exefs/ y extract/romfs/ en Almacenamiento interno/NieR Automata, " +
-                                "o vuelve a elegir el juego base, la actualización 1.0.3 y tus claves.",
-                        "Copy the old exefs/ and extract/romfs/ files into Internal storage/NieR Automata, or select " +
-                                "the base game, update 1.0.3, and keys again."))
+            if (!hasImport()) {
+                val missing = listOf("exefs/main", "exefs/main.npdm", "extract/romfs/data000.cpk")
+                        .filterNot { File(dataDir(), it).isFile }.joinToString("\n").ifEmpty { "exefs/main" }
+                AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                    .setTitle(t("No se encontraron los datos extraídos", "Extracted game data not found"))
+                    .setMessage(Lang.f("Faltan o no son válidos en %s:\n%s", "Missing or invalid in %s:\n%s",
+                            dataDir().path, missing))
                     .setNegativeButton(t("Cancelar", "Cancel"), null)
                     .setPositiveButton(t("Elegir archivos", "Choose game files")) { _, _ -> nextStep() }
                     .show()
                 return@withAccess
             }
-            AlertDialog.Builder(this)
-                .setTitle(t("Reconstruir datos para Peanuts", "Rebuild game data for Peanuts"))
-                .setMessage(t(
-                    "Usa los archivos ya importados y vuelve a generar el código y los shaders Vulkan para este APK. " +
-                            "No vuelve a importar ni elimina los archivos del juego, las partidas o la configuración. " +
-                            "Deja la app abierta hasta que termine.",
-                    "Reuses the game files already imported and regenerates the code and Vulkan shaders for this APK. " +
-                            "It does not re-import or delete the game files, saves, or settings. Keep the app open until it finishes."))
+            val dialog = AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                .setTitle(if (force) t("Forzar reconstrucción", "Force rebuild")
+                          else t("Preparar datos extraídos", "Prepare extracted data"))
+                .setMessage(if (force) t(
+                        "Borra el paquete y la caché y genera todo de nuevo. No toca el juego, las partidas ni los ajustes.",
+                        "Deletes the runtime pack and its cache, then builds everything again. Game files, saves and settings are not touched.")
+                    else t("Usa los archivos ya extraídos. No hace falta el NSP.",
+                        "Uses the files already extracted. No NSP is needed."))
                 .setNegativeButton(t("Cancelar", "Cancel"), null)
                 .setPositiveButton(t("Reconstruir", "Rebuild")) { _, _ ->
-                    val intent = Intent(this, ImportActivity::class.java)
-                        .putExtra(ImportActivity.EXTRA_REBUILD, true)
-                    startActivityForResult(intent, PREPARE)
+                    startActivityForResult(Intent(this, ImportActivity::class.java)
+                            .putExtra(ImportActivity.EXTRA_REBUILD, true)
+                            .putExtra(ImportActivity.EXTRA_FORCE, force), PREPARE)
                 }
-                .show()
+            // Escape hatch for a half-finished import.
+            if (readable(gameUri(false)) && readable(gameUri(true)) && hasKeys())
+                dialog.setNeutralButton(t("Reimportar", "Re-import")) { _, _ -> prepare() }
+            dialog.show()
         }
     }
 
-    // The original import remains in place; Peanuts adds rewritten modules and its Vulkan shader library in peanuts-pack/.
+    // The original import remains in place; packing adds rewritten modules and its Vulkan shader library in runtime-pack/.
     private fun missingData(): List<String> {
         val d = dataDir()
         val missing = ArrayList<String>()
-        for (p in listOf("extract/romfs/data000.cpk", "exefs/main", "exefs/main.npdm", "peanuts-pack/pack.tsv"))
+        for (p in listOf("extract/romfs/data000.cpk", "exefs/main", "exefs/main.npdm", "runtime-pack/pack.tsv"))
         if (!File(d, p).canRead()) missing.add(p)
         for (module in listOf("main", "subsdk0", "sdk")) {
             for (suffix in listOf("patched.bin", "fixups.tsv", "gates.tsv", "android.key")) {
-                val p = "peanuts-pack/$module.$suffix"
+                val p = "runtime-pack/$module.$suffix"
                 if (!File(d, p).canRead()) missing.add(p)
             }
         }
-        val shaderDirs = File(d, "peanuts-pack/shaders").listFiles()
+        val shaderDirs = File(d, "runtime-pack/shaders").listFiles()
         if (shaderDirs == null || shaderDirs.none { it.name.matches(Regex("v-[0-9a-f]+")) && File(it, "dmsh_vk.lib").isFile })
-            missing.add("peanuts-pack/shaders/v-*/dmsh_vk.lib")
+            missing.add("runtime-pack/shaders/v-*/dmsh_vk.lib")
         return missing
     }
 
@@ -295,7 +294,7 @@ class Launcher : Activity() {
 
     private fun dataReady(): Boolean = missingData().isEmpty() && wrongBuild() == null
 
-    private fun hasLegacyGameInputs(): Boolean {
+    private fun hasImport(): Boolean {
         val d = dataDir()
         return File(d, "exefs/main").isFile && File(d, "exefs/main.npdm").isFile &&
                 File(d, "extract/romfs/data000.cpk").isFile && wrongBuild() == null
@@ -321,7 +320,11 @@ class Launcher : Activity() {
 
     private fun onPlay() {
         if (!hasAccess()) { askAccess(); return }
-        if (!dataReady()) { nextStep(); return }
+        if (!dataReady()) {
+            // An extracted game only needs its runtime pack: never ask for the NSP again.
+            if (hasImport()) confirmRebuild(false) else nextStep()
+            return
+        }
         SaveFiles.convertExistingSaves()
         save()
         startActivity(Intent(this, GameActivity::class.java))
@@ -531,8 +534,6 @@ class Launcher : Activity() {
         paper = PaperDrawable()
         val bg = android.view.View(this)
         bg.background = paper
-        if (Build.VERSION.SDK_INT >= 31)
-            bg.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(2.5f, 2.5f, android.graphics.Shader.TileMode.CLAMP))
         val frame = android.widget.FrameLayout(this)
         frame.addView(bg, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         frame.addView(root, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -580,10 +581,10 @@ class Launcher : Activity() {
         val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56))
         lp.setMargins(0, dp(14), 0, 0)
         content.addView(play, lp)
-        rows.actions(content, t("Reconstruir datos para el nuevo APK", "Rebuild data for the new APK"),
-                t("Reconstruir", "Rebuild") to { rebuildForPeanuts() })
-        rows.note(content, t("Reutiliza los archivos del juego ya importados; no hace falta volver a seleccionarlos.",
-                "Reuses your already-imported game files; you do not need to select them again."))
+        rows.actions(content, t("Paquete del juego", "Game pack"),
+                t("Forzar reconstrucción", "Force rebuild") to { confirmRebuild(true) })
+        rows.note(content, t("Úsalo tras actualizar la app. Reutiliza los archivos extraídos.",
+                "Use this after updating the app. It reuses your extracted files."))
     }
 
     private fun showFolderLayout() {
@@ -595,7 +596,7 @@ class Launcher : Activity() {
                     "│   ├── main.npdm\n" +
                     "│   ├── subsdk0\n" +
                     "│   └── sdk\n" +
-                    "└── peanuts-pack/\n" +
+                    "└── runtime-pack/\n" +
                     "    ├── pack.tsv\n" +
                     "    ├── main.patched.bin\n" +
                     "    └── shaders/v-…/dmsh_vk.lib\n\n" +
@@ -637,7 +638,8 @@ class Launcher : Activity() {
                 if (ready) dataDir().path else t("Sin preparar", "Not prepared"), ready,
                 if (ready) t("Rehacer", "Redo") else t("Preparar", "Prepare")) {
             withAccess {
-                if (readable(gameUri(false)) && readable(gameUri(true)) && hasKeys()) prepare() else nextStep()
+                if (hasImport()) confirmRebuild(ready)
+                else if (readable(gameUri(false)) && readable(gameUri(true)) && hasKeys()) prepare() else nextStep()
             }
         }
     }
@@ -654,8 +656,8 @@ class Launcher : Activity() {
     }
 
     private fun pageData() {
-        rows.actions(content, t("Reconstruir datos para Peanuts", "Rebuild game data for Peanuts"),
-                t("Reconstruir", "Rebuild") to { rebuildForPeanuts() })
+        rows.actions(content, t("Paquete del juego", "Game pack"),
+                t("Forzar reconstrucción", "Force rebuild") to { confirmRebuild(true) })
         rows.actions(content, t("Partidas guardadas", "Saves"),
                 t("Importar", "Import") to { withAccess { askImport() } },
                 t("Exportar", "Export") to { withAccess { exportSaves() } })
@@ -690,6 +692,8 @@ class Launcher : Activity() {
                 "All-files access is needed to read the game data.")
         return when {
             dataReady() -> Lang.f("Datos listos: %s", "Data ready: %s", dataDir().path)
+            hasImport() -> t("Juego ya extraído. Toca Preparar; no hace falta el NSP.",
+                    "Game already extracted. Tap Prepare; no NSP is needed.")
             !readable(gameUri(false)) -> t("Elige tu juego base de NieR:Automata The End of YoRHa Edition (.xci o .nsp, " +
                     "juego base de EE. UU.), luego la actualización 1.0.3 y tus claves. La app prepara el juego una sola " +
                     "vez (unos 12 GB en el almacenamiento).",
@@ -700,14 +704,15 @@ class Launcher : Activity() {
             !hasKeys() -> t("Falta tu prod.keys (y title.keys si tu volcado lo necesita).",
                     "Your prod.keys (and title.keys, if your dump needs it) is missing.")
             else -> Lang.f("Listo para preparar: %s + %s. Copia el juego con su actualización a Almacenamiento " +
-                    "interno/%s y crea el paquete Peanuts de código y shaders Vulkan.",
+                    "interno/%s y crea el paquete de código y shaders Vulkan.",
                     "Ready to prepare: %s + %s. It writes the game with its update to Internal storage/%s and creates " +
-                            "the Peanuts native-code and Vulkan shader pack.", gameName(false), gameName(true), DATA)
+                            "the native-code and Vulkan shader pack.", gameName(false), gameName(true), DATA)
         }
     }
 
     private fun refresh() {
         if (!::play.isInitialized) return
+        if (hasAccess()) ShaderPack.migrate(dataDir())
         load()
         if (hasAccess() && dataReady()) SaveFiles.convertExistingSaves()
         for (o in options) {
@@ -729,6 +734,7 @@ class Launcher : Activity() {
         play.text = when {
             !access -> t("Dar permiso", "Grant access")
             ready -> t("Jugar", "Play")
+            hasImport() -> t("Preparar", "Prepare")
             !readable(gameUri(false)) -> t("Elegir juego", "Choose game")
             !readable(gameUri(true)) -> t("Elegir actualización", "Choose update")
             !hasKeys() -> t("Elegir claves", "Choose keys")

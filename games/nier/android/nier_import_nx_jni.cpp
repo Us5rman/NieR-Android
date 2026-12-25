@@ -1,6 +1,6 @@
 // Android importer bridge for the retained NieR Java Importer API. It reuses the existing
-// android/wonder/importer parser, writes the ExeFS/RomFS inputs PeanutsPack expects, and leaves
-// shader translation to the later Peanuts pack pipeline (no nier_shaders.cpp or SPIRV harness).
+// android/wonder/importer parser, writes the ExeFS/RomFS inputs ShaderPack expects, and leaves
+// shader translation to the later pack pipeline (no nier_shaders.cpp or SPIRV harness).
 #include <android/log.h>
 #include <jni.h>
 
@@ -116,7 +116,7 @@ Java_io_github_nierrecomp_Importer_run(JNIEnv* env, jclass, jint base_fd, jstrin
 extern "C" JNIEXPORT jint JNICALL
 Java_io_github_nierrecomp_Importer_retranslate(JNIEnv* env, jclass, jstring, jstring, jint) {
     (void)env;
-    set_error("shader translation is handled by PeanutsPack after import");
+    set_error("shader translation is handled by ShaderPack after import");
     return 1;
 }
 

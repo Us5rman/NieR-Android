@@ -24,7 +24,7 @@ env:
 
 jobs:
   native:
-    name: Peanuts Android native and packer
+    name: Android native and packer
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -60,46 +60,46 @@ jobs:
           done
           exit 1
 
-      - name: Build upstream Peanuts Android stage
-        run: zsh vendor/peanuts-native/packer/android/build.sh "$GITHUB_WORKSPACE/build/peanuts-native" all
+      - name: Build upstream Android stage
+        run: zsh vendor/peanuts-native/packer/android/build.sh "$GITHUB_WORKSPACE/build/host" all
 
       - name: Configure Android arm64
         run: |
           cmake -S . -B build/android-native -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/$NDK/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM="android-${ANDROID_API}" -DANDROID_STL=c++_static \
-            -DNX_GAME=nier -DNX_PEANUTS_NATIVE=ON \
-            -DNX_PEANUTS_STAGE_DIR="$GITHUB_WORKSPACE/build/peanuts-native/stage" \
-            -DNX_PEANUTS_PYTHON_INCLUDE="$GITHUB_WORKSPACE/build/peanuts-native/py/prefix/include/python3.14"
+            -DNX_GAME=nier -DNX_HOST_NATIVE=ON \
+            -DNX_HOST_STAGE_DIR="$GITHUB_WORKSPACE/build/host/stage" \
+            -DNX_HOST_PYTHON_INCLUDE="$GITHUB_WORKSPACE/build/host/py/prefix/include/python3.14"
 
       - name: Compile host, app bridge, importer, and embedded packer
         run: cmake --build build/android-native --target nier nierimport nxhost nxpack --parallel 2
 
-      - name: Package Peanuts runtime assets
+      - name: Package runtime assets
         run: |
-          bash games/nier/tools/package_peanuts_android_assets.sh \
-            "$GITHUB_WORKSPACE/build/peanuts-native" \
-            "$GITHUB_WORKSPACE/build/peanuts-asset-work" \
-            "$GITHUB_WORKSPACE/build/peanuts-assets"
+          bash games/nier/tools/package_android_assets.sh \
+            "$GITHUB_WORKSPACE/build/host" \
+            "$GITHUB_WORKSPACE/build/asset-work" \
+            "$GITHUB_WORKSPACE/build/host-assets"
 
       - name: Assemble native libraries and payload
         run: |
           OUT="$GITHUB_WORKSPACE/build/payload"
           LIB="$OUT/lib/arm64-v8a"
           mkdir -p "$LIB" "$OUT/assets/pack"
-          cp build/peanuts-native/stage/lib/*.so "$LIB/"
+          cp build/host/stage/lib/*.so "$LIB/"
           cp build/android-native/libnier.so "$LIB/libnier.so"
           cp build/android-native/libnierimport.so "$LIB/libnierimport.so"
           cp build/android-native/libnxpack.so "$LIB/libnxpack.so"
-          cp build/android-native/peanuts-host/libnxhost.so "$LIB/libnxhost.so"
-          cp build/peanuts-assets/pack/* "$OUT/assets/pack/"
+          cp build/android-native/native-host/libnxhost.so "$LIB/libnxhost.so"
+          cp build/host-assets/pack/* "$OUT/assets/pack/"
           STRIP="$ANDROID_HOME/ndk/$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
           for f in "$LIB"/*.so; do "$STRIP" --strip-unneeded "$f"; done
 
-      - name: Upload native libraries and Peanuts assets
+      - name: Upload native libraries and assets
         uses: actions/upload-artifact@v4
         with:
-          name: peanuts-android-payload
+          name: android-payload
           path: build/payload/
           retention-days: 1
           if-no-files-found: error
@@ -129,7 +129,7 @@ jobs:
       - name: Download native libraries and assets
         uses: actions/download-artifact@v4
         with:
-          name: peanuts-android-payload
+          name: android-payload
           path: build/payload
 
       - name: Restore dex
