@@ -73,7 +73,7 @@ jobs:
             -DNX_HOST_PYTHON_INCLUDE="$GITHUB_WORKSPACE/build/host/py/prefix/include/python3.14"
 
       - name: Compile host, app bridge, importer, and embedded packer
-        run: cmake --build build/android-native --target nier nierimport nxhost nxpack --parallel 2
+        run: cmake --build build/android-native --target nier_010056B015FE8000 nier_0100B8E016F76000 nierimport nxpack --parallel 2
 
       - name: Package runtime assets
         run: |
