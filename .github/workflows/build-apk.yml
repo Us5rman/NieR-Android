@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   NDK: 28.2.13676358
@@ -223,12 +223,3 @@ jobs:
           name: NieR-Android
           path: out/NieR-Android.apk
           if-no-files-found: error
-
-      - name: Publish release
-        if: github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release delete latest --cleanup-tag --yes || true
-          gh release create latest out/NieR-Android.apk --target "${{ github.sha }}" \
-            --title "NieR-Android $VERSION_NAME" --notes "" --latest
