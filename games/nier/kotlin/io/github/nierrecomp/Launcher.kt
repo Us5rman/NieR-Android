@@ -228,13 +228,21 @@ class Launcher : Activity() {
         startActivityForResult(i, PREPARE)
     }
 
-    // What the game needs in the data folder: its files (extract/romfs, with its CPKs), the translated shaders
-    // (spirv/, results.tsv holds their records) and the game's code (exefs/main and exefs/sdk).
+    // The original import remains in place; Peanuts adds rewritten modules and its Vulkan shader library in peanuts-pack/.
     private fun missingData(): List<String> {
         val d = dataDir()
         val missing = ArrayList<String>()
-        for (p in listOf("extract/romfs/data000.cpk", "spirv/results.tsv", "exefs/main", "exefs/sdk"))
-            if (!File(d, p).canRead()) missing.add(p)
+        for (p in listOf("extract/romfs/data000.cpk", "exefs/main", "exefs/main.npdm", "peanuts-pack/pack.tsv"))
+        if (!File(d, p).canRead()) missing.add(p)
+        for (module in listOf("main", "subsdk0", "sdk")) {
+            for (suffix in listOf("patched.bin", "fixups.tsv", "gates.tsv", "android.key")) {
+                val p = "peanuts-pack/$module.$suffix"
+                if (!File(d, p).canRead()) missing.add(p)
+            }
+        }
+        val shaderDirs = File(d, "peanuts-pack/shaders").listFiles()
+        if (shaderDirs == null || shaderDirs.none { it.name.matches(Regex("v-[0-9a-f]+")) && File(it, "dmsh_vk.lib").isFile })
+            missing.add("peanuts-pack/shaders/v-*/dmsh_vk.lib")
         return missing
     }
 
@@ -538,16 +546,18 @@ class Launcher : Activity() {
     private fun showFolderLayout() {
         val view = TextView(this).apply {
             text = "NieR Automata/\n" +
-                    "├── extract/\n" +
-                    "│   └── romfs/\n" +
-                    "│       └── data000.cpk\n" +
+                    "├── extract/romfs/data000.cpk\n" +
                     "├── exefs/\n" +
                     "│   ├── main\n" +
+                    "│   ├── main.npdm\n" +
+                    "│   ├── subsdk0\n" +
                     "│   └── sdk\n" +
-                    "└── spirv/\n" +
-                    "    └── results.tsv\n\n" +
-                    t("La carpeta spirv y results.tsv se generan al preparar los datos.",
-                      "The spirv folder and results.tsv are generated during preparation.")
+                    "└── peanuts-pack/\n" +
+                    "    ├── pack.tsv\n" +
+                    "    ├── main.patched.bin\n" +
+                    "    └── shaders/v-…/dmsh_vk.lib\n\n" +
+                    t("El paquete de módulos nativos y la biblioteca Vulkan se generan al preparar los datos.",
+                      "The native module pack and Vulkan shader library are generated during preparation.")
             typeface = android.graphics.Typeface.MONOSPACE
             textSize = 14f
             setTextColor(Yorha.INK_DEEP)
@@ -601,7 +611,7 @@ class Launcher : Activity() {
     }
 
     private fun pageData() {
-        rows.actions(content, t("Reconstruir shaders", "Rebuild shaders"),
+        rows.actions(content, t("Reconstruir el paquete nativo", "Rebuild native pack"),
                 t("Reconstruir", "Rebuild") to {
                     withAccess {
                         if (dataReady()) startActivity(Intent(this, ImportActivity::class.java).putExtra(ImportActivity.EXTRA_REBUILD, true))
@@ -652,9 +662,9 @@ class Launcher : Activity() {
             !hasKeys() -> t("Falta tu prod.keys (y title.keys si tu volcado lo necesita).",
                     "Your prod.keys (and title.keys, if your dump needs it) is missing.")
             else -> Lang.f("Listo para preparar: %s + %s. Copia el juego con su actualización a Almacenamiento " +
-                    "interno/%s y traduce sus shaders, una sola vez.",
-                    "Ready to prepare: %s + %s. It writes the game with its update to Internal storage/%s and translates " +
-                            "its shaders, once.", gameName(false), gameName(true), DATA)
+                    "interno/%s y crea el paquete Peanuts de código y shaders Vulkan.",
+                    "Ready to prepare: %s + %s. It writes the game with its update to Internal storage/%s and creates " +
+                            "the Peanuts native-code and Vulkan shader pack.", gameName(false), gameName(true), DATA)
         }
     }
 

@@ -1,0 +1,447 @@
+package io.github.nierrecomp;
+
+import android.content.Context;
+import android.content.res.AssetManager;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.io.RandomAccessFile;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+
+/**
+ * Prepares Peanuts code and Vulkan shader artifacts from NieR's imported ExeFS/RomFS. It uses the
+ * upstream packer assets shipped with the APK and the app's JNI bridge to embedded CPython.
+ */
+public final class PeanutsPack {
+    private static final String GAME_ID = "010056B015FE8000";
+    private static final Pattern VERSION_TOKEN = Pattern.compile("[0-9a-f]{16}");
+    private static final String READY_FILE = ".peanuts-runtime-ready";
+    private static final int LOG_TAIL_BYTES = 8192;
+
+    private static boolean nativeLibraryLoaded;
+    private static String initializedPythonHome;
+
+    private PeanutsPack() {}
+
+    /** Receives stable phase names: runtime, code, split, vulkan, and pack. */
+    public interface StageListener {
+        void onStageChanged(String stage, String message);
+    }
+
+    /** Successful output locations. */
+    public static final class Result {
+        public final File packDir;
+        public final File metadataFile;
+        public final File workDir;
+
+        private Result(File packDir, File workDir) {
+            this.packDir = packDir;
+            this.metadataFile = new File(packDir, "pack.tsv");
+            this.workDir = workDir;
+        }
+    }
+
+    /** Failure at a named stage; tool-stage errors identify their persistent log file. */
+    public static final class PreparationException extends IOException {
+        public final String stage;
+        public final File logFile;
+
+        private PreparationException(String stage, String message, File logFile, Throwable cause) {
+            super(message + (logFile == null ? "" : " (log: " + logFile.getAbsolutePath() + ")"), cause);
+            this.stage = stage;
+            this.logFile = logFile;
+        }
+    }
+
+    /**
+     * Prepare dataDir/peanuts-pack from the imported NieR data. Call on a worker thread; each
+     * native tool call blocks until that stage finishes.
+     */
+    public static synchronized Result prepare(Context context, File dataDir, StageListener listener)
+            throws PreparationException {
+        if (context == null) throw failure("runtime", "Context is required", null, null);
+        if (dataDir == null) throw failure("input", "Data directory is required", null, null);
+
+        final File data;
+        try {
+            data = dataDir.getCanonicalFile();
+        } catch (IOException e) {
+            throw failure("input", "Cannot resolve the imported data directory", null, e);
+        }
+
+        File work = new File(data, "peanuts-work");
+        File logs = new File(work, "logs");
+        File tmp = new File(work, "tmp");
+        File pack = new File(data, "peanuts-pack");
+        File pkg = new File(work, "pkg");
+        File cache = new File(work, "cache");
+        File splitResume = new File(work, "split-resume");
+        if (!mkdirs(logs) || !mkdirs(tmp) || !mkdirs(pkg) || !mkdirs(cache)) {
+            throw failure("workspace", "Cannot create Peanuts workspace under " + work, null, null);
+        }
+
+        File exefs = new File(data, "exefs");
+        File romfs = new File(new File(data, "extract"), "romfs");
+        File main = new File(exefs, "main");
+        if (!exefs.isDirectory() || !main.isFile() || !new File(exefs, "main.npdm").isFile()
+                || !romfs.isDirectory()) {
+            throw failure("input", "Expected imported data/exefs/{main,main.npdm} and data/extract/romfs; found exefs="
+                    + exefs + ", romfs=" + romfs, new File(logs, "input.log"), null);
+        }
+
+        File dump = new File(work, "dump");
+        File base = new File(dump, "base");
+        if (!mkdirs(base)) throw failure("dump", "Cannot create synthetic dump folder " + base, null, null);
+        try {
+            linkOrCopy(exefs, new File(base, "exefs"));
+            linkOrCopy(romfs, new File(base, "romfs"));
+            if (!new File(base, "exefs/main").isFile() || !new File(base, "romfs").isDirectory()) {
+                throw new IOException("synthetic base/exefs or base/romfs is not resolvable");
+            }
+        } catch (IOException e) {
+            throw failure("dump", "Cannot prepare synthetic dump " + dump + ": " + e.getMessage(),
+                    new File(logs, "dump.log"), e);
+        }
+
+        File repo;
+        try {
+            notify(listener, "runtime", "Validating and extracting staged Peanuts assets");
+            repo = installRuntime(context.getApplicationContext(), logs);
+            initializeNative(new File(repo.getParentFile(), "python"), logs);
+        } catch (IOException | RuntimeException | UnsatisfiedLinkError e) {
+            if (e instanceof PreparationException) throw (PreparationException) e;
+            throw failure("runtime", "Peanuts runtime is unavailable: " + e.getMessage(),
+                    new File(logs, "native-init.log"), e);
+        }
+
+        File splitMap = new File(pkg, "shader_map.tsv");
+        File splitFacts = new File(pkg, "shader_facts.tsv");
+        File splitPairs = new File(pkg, "shader_pairs.tsv");
+        File psoPairs = new File(pkg, "pso_pairs.tsv");
+
+        runTool("code", "scripts/pack_android.py", strings(dump.getAbsolutePath(), "--version", "0", "--out",
+                        pack.getAbsolutePath(), "--code-only", "-j", "1", "--in-process"),
+                new LinkedHashMap<String, String>(), repo, logs, listener);
+
+        Map<String, String> splitEnv = new LinkedHashMap<>();
+        splitEnv.put("DM_GAME", GAME_ID);
+        splitEnv.put("DM_SPLIT_TARGETED", "1");
+        // shader_split.py reads J (not DM_SPLIT_J) for its worker count.
+        splitEnv.put("J", "1");
+        splitEnv.put("DM_SPLIT_RESUME", splitResume.getAbsolutePath());
+        runTool("split", "packer/shader_split.py", strings(new File(base, "romfs").getAbsolutePath(),
+                        new File(new File(base, "exefs"), "main").getAbsolutePath(), pkg.getAbsolutePath(),
+                        splitMap.getAbsolutePath(), splitFacts.getAbsolutePath(), splitPairs.getAbsolutePath(),
+                        psoPairs.getAbsolutePath()), splitEnv, repo, logs, listener);
+
+        Map<String, String> vkEnv = new LinkedHashMap<>();
+        vkEnv.put("DM_GAME", GAME_ID);
+        vkEnv.put("XLATE", "libdmsh_xlate.so");
+        vkEnv.put("SPIRV_VAL", "libSPIRV-Tools-shared.so");
+        vkEnv.put("DMSH_VK_RESULTS", new File(work, "results").getAbsolutePath());
+        vkEnv.put("DMSH_VK_ZSTD_LEVEL", "3");
+        vkEnv.put("DMSH_VK_PROCS", "1");
+        vkEnv.put("DMSH_VK_XLATE_J", "1");
+        vkEnv.put("J", "1");
+        vkEnv.put("WORK", tmp.getAbsolutePath());
+        runTool("vulkan", "packer/vk_android_build.py", strings("--target", "vulkan", pkg.getAbsolutePath(),
+                        cache.getAbsolutePath()), vkEnv, repo, logs, listener);
+
+        Map<String, String> packEnv = new LinkedHashMap<>();
+        packEnv.put("J", "1");
+        runTool("pack", "scripts/pack_android.py", strings(dump.getAbsolutePath(), "--version", "0", "--out",
+                        pack.getAbsolutePath(), "--shader-cache", cache.getAbsolutePath(), "--shader-pkg",
+                        pkg.getAbsolutePath(), "--keep-code", "-j", "1", "--in-process", "--made-by",
+                        "app nier-android"), packEnv, repo, logs, listener);
+
+        if (!new File(pack, "pack.tsv").isFile()) {
+            File log = new File(logs, "pack.log");
+            throw failure("pack", "Peanuts pack command succeeded but did not create " + new File(pack, "pack.tsv"), log, null);
+        }
+        notify(listener, "pack", "Runtime pack ready at " + pack.getAbsolutePath());
+        return new Result(pack, work);
+    }
+
+    private static File installRuntime(Context context, File logs) throws IOException {
+        String version;
+        AssetManager assets = context.getAssets();
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                assets.open("pack/version.txt"), StandardCharsets.UTF_8))) {
+            String line = reader.readLine();
+            version = line == null ? "" : line.trim();
+        }
+        if (!VERSION_TOKEN.matcher(version).matches()) {
+            throw new IOException("assets/pack/version.txt must contain a 16-character lowercase hexadecimal version token");
+        }
+
+        File root = new File(context.getFilesDir(), "pack").getCanonicalFile();
+        if (!mkdirs(root)) throw new IOException("cannot create runtime asset directory " + root);
+        File destination = new File(root, version);
+        if (runtimeReady(destination, version)) return new File(destination, "repo");
+
+        File staging = new File(root, version + ".tmp");
+        deleteTree(staging);
+        deleteTree(destination);
+        if (!staging.mkdir()) throw new IOException("cannot create runtime staging directory " + staging);
+        try {
+            unzipAsset(assets, "pack/python.zip", new File(staging, "python"));
+            unzipAsset(assets, "pack/tools.zip", new File(staging, "repo"));
+            if (!new File(staging, "python").isDirectory() || !new File(staging, "repo").isDirectory()) {
+                throw new IOException("runtime archives did not create python/ and repo/");
+            }
+            try (OutputStream marker = new FileOutputStream(new File(staging, READY_FILE))) {
+                marker.write(version.getBytes(StandardCharsets.US_ASCII));
+                marker.write('\n');
+                marker.flush();
+                marker.getFD().sync();
+            }
+            if (!staging.renameTo(destination)) throw new IOException("cannot atomically install " + staging + " as " + destination);
+        } catch (IOException | RuntimeException e) {
+            deleteTree(staging);
+            throw e;
+        }
+        if (!runtimeReady(destination, version)) throw new IOException("installed runtime is incomplete at " + destination);
+        return new File(destination, "repo");
+    }
+
+    private static boolean runtimeReady(File dir, String version) {
+        if (!dir.isDirectory() || !new File(dir, "python").isDirectory() || !new File(dir, "repo").isDirectory()) return false;
+        File marker = new File(dir, READY_FILE);
+        if (!marker.isFile()) return false;
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(new FileInputStream(marker), StandardCharsets.US_ASCII))) {
+            return version.equals(reader.readLine());
+        } catch (IOException ignored) {
+            return false;
+        }
+    }
+
+    private static void unzipAsset(AssetManager assets, String asset, File target) throws IOException {
+        if (!mkdirs(target)) throw new IOException(asset + ": cannot create " + target);
+        String root = target.getCanonicalPath() + File.separator;
+        byte[] buffer = new byte[64 * 1024];
+        try (InputStream input = assets.open(asset); ZipInputStream zip = new ZipInputStream(input)) {
+            ZipEntry entry;
+            while ((entry = zip.getNextEntry()) != null) {
+                String name = entry.getName();
+                if (name == null || name.indexOf('\0') >= 0 || name.indexOf('\\') >= 0) {
+                    throw new IOException(asset + ": invalid archive entry name");
+                }
+                File output = new File(target, name);
+                String canonical = output.getCanonicalPath();
+                if (!canonical.startsWith(root)) {
+                    throw new IOException(asset + ": entry escapes its extraction directory: " + name);
+                }
+                if (entry.isDirectory()) {
+                    if (!mkdirs(output) || !output.getCanonicalPath().startsWith(root)) {
+                        throw new IOException(asset + ": cannot safely create directory entry " + name);
+                    }
+                } else {
+                    File parent = output.getParentFile();
+                    if (parent == null || !mkdirs(parent) || !parent.getCanonicalPath().startsWith(root)
+                            || !output.getCanonicalPath().startsWith(root)) {
+                        throw new IOException(asset + ": cannot safely create file entry " + name);
+                    }
+                    try (OutputStream out = new FileOutputStream(output)) {
+                        int n;
+                        while ((n = zip.read(buffer)) != -1) out.write(buffer, 0, n);
+                    }
+                }
+                zip.closeEntry();
+            }
+        }
+    }
+
+    private static void initializeNative(File pythonHome, File logs) throws IOException {
+        String home = pythonHome.getCanonicalPath();
+        if (initializedPythonHome != null) {
+            if (!initializedPythonHome.equals(home)) throw new IOException("native CPython is already initialized with another home");
+            return;
+        }
+        File log = new File(logs, "native-init.log");
+        try {
+            if (!nativeLibraryLoaded) {
+                System.loadLibrary("nxpack");
+                nativeLibraryLoaded = true;
+            }
+            int rc = init0(home);
+            if (rc != 0) {
+                writeText(log, "Peanuts native init0 returned " + rc + " for Python home " + home + "\n");
+                throw new IOException("embedded CPython initialization failed (return " + rc + ")");
+            }
+            initializedPythonHome = home;
+        } catch (UnsatisfiedLinkError e) {
+            writeText(log, "Could not load/call the Peanuts JNI bridge: " + e + "\n");
+            throw e;
+        }
+    }
+
+    private static void runTool(String stage, String relativeTool, List<String> args, Map<String, String> env,
+                                File repo, File logs, StageListener listener) throws PreparationException {
+        File tool = new File(repo, relativeTool.replace('/', File.separatorChar));
+        File log = new File(logs, stage + ".log");
+        try {
+            String repoPath = repo.getCanonicalPath() + File.separator;
+            if (!tool.getCanonicalPath().startsWith(repoPath) || !tool.isFile()) {
+                throw new IOException("required Peanuts tool is absent or outside the tools root: " + tool);
+            }
+            notify(listener, stage, "Running " + relativeTool);
+            try (FileOutputStream truncate = new FileOutputStream(log, false)) {
+                truncate.getFD().sync();
+            }
+            String[] envPairs = new String[env.size()];
+            int i = 0;
+            for (Map.Entry<String, String> entry : env.entrySet()) {
+                envPairs[i++] = entry.getKey() + "=" + entry.getValue();
+            }
+            int rc = run0(tool.getAbsolutePath(), args.toArray(new String[0]), envPairs, log.getAbsolutePath());
+            if (rc != 0) {
+                throw failure(stage, "Peanuts stage failed with exit code " + rc + logTail(log), log, null);
+            }
+            notify(listener, stage, "Completed " + relativeTool);
+        } catch (PreparationException e) {
+            throw e;
+        } catch (IOException | RuntimeException | UnsatisfiedLinkError e) {
+            throw failure(stage, "Cannot run " + relativeTool + ": " + e.getMessage() + logTail(log), log, e);
+        }
+    }
+
+    private static void linkOrCopy(File source, File destination) throws IOException {
+        File src = source.getCanonicalFile();
+        if (!src.isDirectory()) throw new IOException("source is not a directory: " + src);
+        File parent = destination.getParentFile();
+        if (parent == null || !mkdirs(parent)) throw new IOException("cannot create " + parent);
+        if (destinationExists(destination)) {
+            boolean validLink = false;
+            if (Files.isSymbolicLink(destination.toPath())) {
+                try {
+                    validLink = destination.getCanonicalFile().equals(src);
+                } catch (IOException ignored) {
+                    validLink = false;
+                }
+            }
+            if (validLink) return;
+            deleteTree(destination);
+        }
+
+        try {
+            Files.createSymbolicLink(destination.toPath(), src.toPath());
+            if (destination.isDirectory() && destination.getCanonicalFile().equals(src)) return;
+            deleteTree(destination);
+        } catch (IOException | UnsupportedOperationException | SecurityException linkFailure) {
+            deleteTree(destination);
+        }
+
+        File staging = new File(parent, destination.getName() + ".copying");
+        deleteTree(staging);
+        if (!staging.mkdir()) throw new IOException("cannot create copy staging directory " + staging);
+        try {
+            copyTree(src, staging, src);
+            if (!staging.renameTo(destination)) throw new IOException("cannot install copied directory " + destination);
+        } catch (IOException e) {
+            deleteTree(staging);
+            throw e;
+        }
+    }
+
+    private static void copyTree(File source, File destination, File sourceRoot) throws IOException {
+        if (Files.isSymbolicLink(source.toPath())) throw new IOException("refusing a symbolic link while copying imported data: " + source);
+        String root = sourceRoot.getCanonicalPath() + File.separator;
+        if (!source.getCanonicalPath().equals(sourceRoot.getCanonicalPath())
+                && !source.getCanonicalPath().startsWith(root)) {
+            throw new IOException("source entry escapes imported data: " + source);
+        }
+        if (source.isDirectory()) {
+            if (!destination.isDirectory() && !destination.mkdir()) throw new IOException("cannot create " + destination);
+            File[] children = source.listFiles();
+            if (children == null) throw new IOException("cannot list " + source);
+            for (File child : children) copyTree(child, new File(destination, child.getName()), sourceRoot);
+        } else if (source.isFile()) {
+            Files.copy(source.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.COPY_ATTRIBUTES);
+        } else {
+            throw new IOException("unsupported imported file: " + source);
+        }
+    }
+
+    private static boolean destinationExists(File file) {
+        return Files.exists(file.toPath(), LinkOption.NOFOLLOW_LINKS);
+    }
+
+    /** Delete only the named tree and never recurse through a symlink. */
+    private static void deleteTree(File file) throws IOException {
+        if (!destinationExists(file)) return;
+        if (Files.isSymbolicLink(file.toPath()) || !file.isDirectory()) {
+            Files.deleteIfExists(file.toPath());
+            return;
+        }
+        File[] children = file.listFiles();
+        if (children == null) throw new IOException("cannot list for cleanup: " + file);
+        for (File child : children) deleteTree(child);
+        Files.deleteIfExists(file.toPath());
+    }
+
+    private static boolean mkdirs(File directory) {
+        return directory.isDirectory() || directory.mkdirs() || directory.isDirectory();
+    }
+
+    private static List<String> strings(String... values) {
+        List<String> out = new ArrayList<>(values.length);
+        for (String value : values) out.add(value);
+        return out;
+    }
+
+    private static void notify(StageListener listener, String stage, String message) {
+        if (listener != null) listener.onStageChanged(stage, message);
+    }
+
+    private static void writeText(File file, String text) {
+        try (OutputStream out = new FileOutputStream(file, false)) {
+            out.write(text.getBytes(StandardCharsets.UTF_8));
+            out.flush();
+        } catch (IOException ignored) {
+            // The exception still identifies the intended diagnostic log path.
+        }
+    }
+
+    private static String logTail(File log) {
+        if (log == null || !log.isFile()) return "";
+        try (RandomAccessFile file = new RandomAccessFile(log, "r")) {
+            long length = file.length();
+            long start = Math.max(0, length - LOG_TAIL_BYTES);
+            byte[] bytes = new byte[(int) (length - start)];
+            file.seek(start);
+            file.readFully(bytes);
+            String text = new String(bytes, StandardCharsets.UTF_8).trim();
+            return text.isEmpty() ? "" : "; log tail: " + text;
+        } catch (IOException ignored) {
+            return "";
+        }
+    }
+
+    private static PreparationException failure(String stage, String message, File log, Throwable cause) {
+        return new PreparationException(stage, message, log, cause);
+    }
+
+    // JNI exports must be provided by the app's native build for this package/class name.
+    private static native int init0(String pythonHome);
+    private static native int run0(String toolAbsPath, String[] args, String[] envPairs, String logPath);
+    @SuppressWarnings("unused")
+    private static native int interrupt0();
+}

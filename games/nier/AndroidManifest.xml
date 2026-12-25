@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- NieR:Automata: a NativeActivity (the runtime in libnier.so, android_main) behind a home screen with the options
-     (games/nier/kotlin: Launcher.kt, which writes config.txt). The game data lives in Internal storage/NieR Automata,
+<!-- NieR:Automata: its retained Java app and importer host Peanuts Native through a Vulkan SurfaceView in libnier.so.
+     The home screen (games/nier/kotlin: Launcher.kt) writes config.txt. Game data lives in Internal storage/NieR Automata,
      which needs all-files access: prepared on the phone once (ImportActivity) from the player's own base game, update
      1.0.3 and keys, or copied there from the PC (the same layout as private/nier). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
@@ -60,23 +60,20 @@
             android:process=":restart"
             android:excludeFromRecents="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-        <!-- The game. Exported: test runs can start it directly with adb. -->
+        <!-- The game and its Peanuts SurfaceView. Exported: test runs can start it directly with adb. -->
         <activity
             android:name=".GameActivity"
             android:exported="true"
             android:screenOrientation="sensorLandscape"
             android:resizeableActivity="false"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density">
-            <meta-data android:name="android.app.lib_name" android:value="nier" />
-        </activity>
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density" />
             <provider
             android:name=".LogProvider"
             android:authorities="io.github.nierrecomp.logprovider"
             android:exported="false"
             android:grantUriPermissions="true" />
-        <!-- Prepares the game once: writes the base game with update 1.0.3 to the data folder and translates its shaders
-             (libnierimport.so with libspirvharness.so, the shader translator). Its own process, so the translator's
-             runtime never shares the game's. -->
+        <!-- Prepares the game once: imports base/update files, then runs the Peanuts code rewriter and Vulkan shader tools
+             in the dedicated import process (libnierimport.so + libnxpack.so). -->
         <activity
             android:name=".ImportActivity"
             android:exported="false"

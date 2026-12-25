@@ -17,99 +17,31 @@ env:
   NDK: 28.2.13676358
   BUILD_TOOLS: 35.0.0
   PLATFORM: android-35
-  VULKAN_HEADERS: 1.4.357
-  RYUBING: a82350bb77
-  OPUS: 1.5.2
+  ANDROID_API: 33
   KOTLIN: 2.1.0
   KEY_ALIAS: nier
   KEY_PASS: nier-android
-  CCACHE_MAXSIZE: 800M
-  CCACHE_COMPRESS: "1"
 
 jobs:
-  translator:
-    name: Translator
+  native:
+    name: Peanuts Android native and packer
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 120
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Restore translator
-        id: cache
-        uses: actions/cache@v4
-        with:
-          path: private/build/spirv_harness_android_nier/libspirvharness.so
-          key: translator-${{ env.NDK }}-${{ env.RYUBING }}-${{ hashFiles('tools/maxwell/**') }}
+      - name: Install zsh
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends zsh zip
 
-      - name: Setup .NET
-        if: steps.cache.outputs.cache-hit != 'true'
+      - name: Setup .NET 10
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
           cache: true
-          cache-dependency-path: tools/maxwell/**/*.csproj
-
-      - name: Restore Ryubing
-        if: steps.cache.outputs.cache-hit != 'true'
-        id: ryubing
-        uses: actions/cache@v4
-        with:
-          path: private/third_party/ryubing
-          key: ryubing-${{ env.RYUBING }}
-
-      - name: Fetch Ryubing
-        if: steps.cache.outputs.cache-hit != 'true' && steps.ryubing.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p private/third_party/ryubing
-          curl -fsSL https://codeberg.org/Software_arch/Ryubing/archive/${RYUBING}.tar.gz \
-            | tar -xz -C private/third_party/ryubing --strip-components=1
-
-      - name: Cache NDK
-        if: steps.cache.outputs.cache-hit != 'true'
-        id: ndk-cache
-        uses: actions/cache@v4
-        with:
-          path: /usr/local/lib/android/sdk/ndk/${{ env.NDK }}
-          key: ndk-${{ runner.os }}-${{ env.NDK }}
-
-      - name: Install NDK
-        if: steps.cache.outputs.cache-hit != 'true' && steps.ndk-cache.outputs.cache-hit != 'true'
-        run: |
-          for i in 1 2 3; do
-            rm -rf "$ANDROID_HOME/ndk/$NDK"
-            printf 'y\n%.0s' {1..30} | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;${NDK}" > /dev/null && [ -f "$ANDROID_HOME/ndk/$NDK/source.properties" ] && exit 0
-            sleep 5
-          done
-          exit 1
-
-      - name: Build translator
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: |
-          export PATH="$ANDROID_HOME/ndk/$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
-          OUT=private/build/spirv_harness_android_nier
-          dotnet publish tools/maxwell/spirv_harness/SpirvHarness.csproj -c Release -r linux-bionic-arm64 \
-            -p:NxBuildDir=spirv_harness_android_nier -p:PublishAot=true -p:NativeLib=Shared -p:OutputType=Library \
-            -p:DisableUnsupportedError=true -p:PublishAotUsingRuntimePack=true \
-            -p:CppCompilerAndLinker=aarch64-linux-android29-clang -p:ObjCopyName=llvm-objcopy \
-            -p:StripSymbols=true -o "$OUT/publish"
-          cp "$OUT/publish/spirv_harness.so" "$OUT/libspirvharness.so"
-
-      - name: Upload translator
-        uses: actions/upload-artifact@v4
-        with:
-          name: lib-translator
-          path: private/build/spirv_harness_android_nier/libspirvharness.so
-          retention-days: 1
-          if-no-files-found: error
-
-  native:
-    name: Native
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+          cache-dependency-path: vendor/peanuts-native/packer/dmsh_xlate_android/**/*.csproj
 
       - name: Cache NDK
         id: ndk-cache
@@ -128,82 +60,55 @@ jobs:
           done
           exit 1
 
-      - name: Restore dependencies
-        id: deps
-        uses: actions/cache@v4
-        with:
-          path: |
-            private/third_party/vk-android
-            private/third_party/opus-${{ env.OPUS }}
-          key: deps-${{ env.VULKAN_HEADERS }}-${{ env.OPUS }}
+      - name: Build upstream Peanuts Android stage
+        run: zsh vendor/peanuts-native/packer/android/build.sh "$GITHUB_WORKSPACE/build/peanuts-native" all
 
-      - name: Fetch dependencies
-        if: steps.deps.outputs.cache-hit != 'true'
+      - name: Configure Android arm64
         run: |
-          mkdir -p private/third_party/vk-android
-          curl -fsSL https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/v${VULKAN_HEADERS}.tar.gz | tar -xz -C /tmp
-          cp -r /tmp/Vulkan-Headers-${VULKAN_HEADERS}/include private/third_party/vk-android/Include
-          curl -fsSL https://github.com/xiph/opus/releases/download/v${OPUS}/opus-${OPUS}.tar.gz | tar -xz -C private/third_party
-
-      - name: Install ccache
-        run: command -v ccache >/dev/null || sudo apt-get install -y -qq --no-install-recommends ccache
-
-      - name: Restore ccache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ccache
-          key: ccache-${{ env.NDK }}-${{ github.sha }}
-          restore-keys: ccache-${{ env.NDK }}-
-
-      - name: Shaders
-        run: |
-          export PATH="$(dirname "$(ls "$ANDROID_HOME"/ndk/$NDK/shader-tools/*/glslc | head -n 1)"):$PATH"
-          python3 tools/gen_spirv_inc.py runtime/src/nvn/nvn_present_spirv.inc \
-            kFragment=tools/shaders/present/present.frag \
-            kOverlayVertex=tools/shaders/present/overlay.vert \
-            kOverlayFragment=tools/shaders/present/overlay.frag
-
-      - name: Configure
-        env:
-          VULKAN_SDK: ${{ github.workspace }}/private/third_party/vk-android
-        run: |
-          ccache -z
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+          cmake -S . -B build/android-native -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/$NDK/build/cmake/android.toolchain.cmake" \
-            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-29 -DANDROID_STL=c++_static \
-            -DNX_GAME=nier -DNX_NCE=ON -DNX_RELEASE=ON \
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM="android-${ANDROID_API}" -DANDROID_STL=c++_static \
+            -DNX_GAME=nier -DNX_PEANUTS_NATIVE=ON \
+            -DNX_PEANUTS_STAGE_DIR="$GITHUB_WORKSPACE/build/peanuts-native/stage" \
+            -DNX_PEANUTS_PYTHON_INCLUDE="$GITHUB_WORKSPACE/build/peanuts-native/py/prefix/include/python3.14"
 
-      - name: Compile
-        run: |
-          cmake --build build --target nier nierimport
-          ccache -s | head -n 8
+      - name: Compile host, app bridge, importer, and embedded packer
+        run: cmake --build build/android-native --target nier nierimport nxhost nxpack --parallel 2
 
-      - name: Strip
+      - name: Package Peanuts runtime assets
         run: |
+          bash games/nier/tools/package_peanuts_android_assets.sh \
+            "$GITHUB_WORKSPACE/build/peanuts-native" \
+            "$GITHUB_WORKSPACE/build/peanuts-asset-work" \
+            "$GITHUB_WORKSPACE/build/peanuts-assets"
+
+      - name: Assemble native libraries and payload
+        run: |
+          OUT="$GITHUB_WORKSPACE/build/payload"
+          LIB="$OUT/lib/arm64-v8a"
+          mkdir -p "$LIB" "$OUT/assets/pack"
+          cp build/peanuts-native/stage/lib/*.so "$LIB/"
+          cp build/android-native/libnier.so "$LIB/libnier.so"
+          cp build/android-native/libnierimport.so "$LIB/libnierimport.so"
+          cp build/android-native/libnxpack.so "$LIB/libnxpack.so"
+          cp build/android-native/peanuts-host/libnxhost.so "$LIB/libnxhost.so"
+          cp build/peanuts-assets/pack/* "$OUT/assets/pack/"
           STRIP="$ANDROID_HOME/ndk/$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
-          mkdir -p lib
-          for f in build/libnier.so build/libnierimport.so; do
-            "$STRIP" --strip-unneeded -o "lib/$(basename "$f")" "$f"
-          done
-          for h in libhook_impl.so libmain_hook.so libfile_redirect_hook.so libgsl_alloc_hook.so; do
-            "$STRIP" --strip-unneeded -o "lib/$h" "build/adrenotools/src/hook/$h"
-          done
-          cp third_party/bcn_layer/libbcn_layer.so lib/libbcn_layer.so
+          for f in "$LIB"/*.so; do "$STRIP" --strip-unneeded "$f"; done
 
-      - name: Upload native
+      - name: Upload native libraries and Peanuts assets
         uses: actions/upload-artifact@v4
         with:
-          name: lib-native
-          path: lib/*.so
+          name: peanuts-android-payload
+          path: build/payload/
           retention-days: 1
           if-no-files-found: error
 
   apk:
     name: APK
-    needs: [translator, native]
+    needs: native
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -220,6 +125,12 @@ jobs:
             printf 'y\n%.0s' {1..30} | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "build-tools;${BUILD_TOOLS}" "platforms;${PLATFORM}" > /dev/null
           echo "JAR=$ANDROID_HOME/platforms/$PLATFORM/android.jar" >> "$GITHUB_ENV"
           echo "BT=$ANDROID_HOME/build-tools/$BUILD_TOOLS" >> "$GITHUB_ENV"
+
+      - name: Download native libraries and assets
+        uses: actions/download-artifact@v4
+        with:
+          name: peanuts-android-payload
+          path: build/payload
 
       - name: Restore dex
         id: dex
@@ -265,27 +176,34 @@ jobs:
           "$BT/d8" --release --min-api 29 --lib "$JAR" --output build/dex \
             $(find build/classes build/kclasses -name '*.class') "$HOME/kotlinc/lib/kotlin-stdlib.jar"
 
-      - name: Download libraries
-        uses: actions/download-artifact@v4
-        with:
-          pattern: lib-*
-          merge-multiple: true
-          path: build/apk/lib/arm64-v8a
-
       - name: Version
         run: |
           echo "VERSION_CODE=$(date +%s)" >> "$GITHUB_ENV"
           echo "VERSION_NAME=1.$(date +%y.%m%d.%H%M)" >> "$GITHUB_ENV"
 
-      - name: Resources
+      - name: Resources and assets
         run: |
+          mkdir -p build/apk/lib/arm64-v8a build/apk/assets/pack build/apk/assets/licenses/peanuts-native
+          cp -a build/payload/lib/arm64-v8a/. build/apk/lib/arm64-v8a/
+          cp -a build/payload/assets/pack/. build/apk/assets/pack/
+          cp vendor/peanuts-native/UPSTREAM.md build/apk/assets/licenses/peanuts-native/
+          mkdir -p build/apk/assets/licenses/peanuts-native/third_party
+          cp vendor/peanuts-native/third_party/README.md build/apk/assets/licenses/peanuts-native/third_party/README.md
+          while IFS= read -r -d '' file; do
+            relative="${file#vendor/peanuts-native/}"
+            destination="build/apk/assets/licenses/peanuts-native/$relative"
+            mkdir -p "$(dirname "$destination")"
+            cp "$file" "$destination"
+          done < <(find vendor/peanuts-native -type f \
+            \( -iname 'license*' -o -iname 'copying*' -o -iname 'notice*' -o -path '*/LICENSES/*' \) -print0)
           sed 's/<application/<application android:icon="@mipmap\/ic_launcher"/' games/nier/AndroidManifest.xml > build/AndroidManifest.xml
           "$BT/aapt2" compile --dir android/res -o build/res.zip
           "$BT/aapt2" compile --dir games/nier/icon/res -o build/icon.zip
           "$BT/aapt2" link -o build/base.apk -I "$JAR" --manifest build/AndroidManifest.xml \
-            --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" build/res.zip build/icon.zip
+            --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
+            -A build/apk/assets build/res.zip build/icon.zip
 
-      - name: Package
+      - name: Package and align
         run: |
           (cd build/apk && zip -q -r -9 ../base.apk lib)
           zip -q -j build/base.apk build/dex/classes.dex
