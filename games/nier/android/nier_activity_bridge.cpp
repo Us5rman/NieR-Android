@@ -14,8 +14,10 @@
 #include <unistd.h>
 #include <vector>
 
+extern "C" {
 #include "input_android.h"
 #include "vk_android.h"
+}
 
 extern "C" int nxhost_main(int argc, char** argv);
 
