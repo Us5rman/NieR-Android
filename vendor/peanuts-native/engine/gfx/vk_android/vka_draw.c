@@ -3161,6 +3161,7 @@ DRAW_STEP int draw_pass_prepare(draw_st *c) {
     if (images_pending) { vka_rp_end(); make_images(d, sh, 0); }
 
     if (vka_rs_on()) rs_fetch_fix(sh, d);   // DM_RES_SCALE: a shader that fetches by pixel sees its 2D textures at one scale
+    if (VKA_ENV("DM_VK_GS_DROP", 0) && sh[2]) return 0;   // DM_VK_GS_DROP=1: measurement only, skips draws with a geometry shader
     if (R.on && R.bar_pending && bar_hazard(sh, d)) { g_bar_late++; vka_rp_end(); }   // the game barrier taken inside the pass is needed here: the pass ends (its full barrier) first
     ubs_tick();   // DM_VK_UB_STATS
     if (R.on && UB.q.n && ub_hazard(d, sh, mesh, dw, di, mdi_n, mdi_st)) vka_rp_end();   // bounded draw ranges
