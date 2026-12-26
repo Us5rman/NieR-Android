@@ -144,7 +144,8 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         String res = config.getOrDefault("RESOLUTION", "720p");
         String renderScale = "1080p".equals(res) ? "1.0" : ("720p".equals(res) ? "0.67" : "0.5");
         env.add("DM_RENDER_SCALE=" + renderScale);
-        if (!"1080p".equals(res)) env.add("DM_RES_SCALE=" + ("720p".equals(res) ? "0.75" : "0.5"));
+        env.add("DM_VK_CHUNK_PASS=0");
+        env.add("DM_VK_GPUPROF=100");
         float drsFloor = 0.6f;
         try { drsFloor = Float.parseFloat(config.getOrDefault("NX_NIER_MIN_SCALE", "0.6")); } catch (Exception ignored) { }
         drsFloor = Math.max(0.5f, Math.min(0.8333f, drsFloor));
