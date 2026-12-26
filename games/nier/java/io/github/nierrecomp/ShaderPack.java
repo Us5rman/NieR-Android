@@ -52,6 +52,9 @@ public final class ShaderPack {
     /** Removes everything generated from the extracted game. exefs/, extract/ and saves are never touched. */
     public static synchronized void clean(Context context, File data) throws IOException {
         migrate(data);
+        File work = new File(data, "runtime-work"), learned = new File(context.getFilesDir(), "learned");
+        learned(work, learned, "split-resume");
+        learned(work, learned, "results");
         deleteTree(new File(data, "runtime-pack"));
         deleteTree(new File(data, "runtime-work"));
         deleteTree(new File(context.getFilesDir(), "dump"));
@@ -110,7 +113,11 @@ public final class ShaderPack {
         File pack = new File(data, "runtime-pack");
         File pkg = new File(work, "pkg");
         File cache = new File(work, "cache");
-        File splitResume = new File(work, "split-resume");
+        // What earlier runs worked out, per game file and per shader. It lives in app storage (much faster
+        // than shared storage for small files) and outlives Force rebuild; the tools check each entry.
+        File learned = new File(context.getFilesDir(), "learned");
+        File splitResume = learned(work, learned, "split-resume");
+        File shaderResults = learned(work, learned, "results");
         if (!mkdirs(logs) || !mkdirs(tmp) || !mkdirs(pkg) || !mkdirs(cache)) {
             throw failure("workspace", "Cannot create workspace under " + work, null, null);
         }
@@ -193,7 +200,7 @@ public final class ShaderPack {
         vkEnv.put("DM_GAME", gameId);
         vkEnv.put("XLATE", "libdmsh_xlate.so");
         vkEnv.put("SPIRV_VAL", "libSPIRV-Tools-shared.so");
-        vkEnv.put("DMSH_VK_RESULTS", new File(work, "results").getAbsolutePath());
+        vkEnv.put("DMSH_VK_RESULTS", shaderResults.getAbsolutePath());
         vkEnv.put("DMSH_VK_ZSTD_LEVEL", "3");
         vkEnv.put("DMSH_VK_PROCS", "1");
         vkEnv.put("DMSH_VK_XLATE_J", "1");
@@ -376,13 +383,32 @@ public final class ShaderPack {
         }
     }
 
-    /** Up to four workers, leaving cores for the system and about 2 GB of RAM for each. */
+    /** The cache folder of that name, taking over the one an earlier build left in the work folder. */
+    private static File learned(File work, File learned, String name) {
+        File now = new File(learned, name), before = new File(work, name);
+        if (!before.isDirectory()) return now;
+        try {
+            if (!now.exists()) {
+                File staging = new File(learned, name + ".moving");
+                deleteTree(staging);
+                if (!mkdirs(staging)) return now;
+                copyTree(before, staging, before);
+                if (!staging.renameTo(now)) return now;
+            }
+            deleteTree(before);
+        } catch (IOException ignored) {
+            // Only saved work: whatever did not move is computed again.
+        }
+        return now;
+    }
+
+    /** Up to six workers, leaving cores for the system and about 2 GB of RAM for each. */
     private static int workerCount(Context context) {
         ActivityManager.MemoryInfo memory = new ActivityManager.MemoryInfo();
         ((ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE)).getMemoryInfo(memory);
         int byMemory = (int) (memory.totalMem >> 31);
         int byCores = Runtime.getRuntime().availableProcessors() - 2;
-        return Math.max(1, Math.min(4, Math.min(byMemory, byCores)));
+        return Math.max(1, Math.min(6, Math.min(byMemory, byCores)));
     }
 
     /** Reports the tool's newest "progress" line while it runs. */

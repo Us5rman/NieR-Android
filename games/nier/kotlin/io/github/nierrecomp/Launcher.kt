@@ -243,8 +243,8 @@ class Launcher : Activity() {
                 .setTitle(if (force) t("Forzar reconstrucción", "Force rebuild")
                           else t("Preparar datos extraídos", "Prepare extracted data"))
                 .setMessage(if (force) t(
-                        "Borra el paquete y la caché y genera todo de nuevo. No toca el juego, las partidas ni los ajustes.",
-                        "Deletes the runtime pack and its cache, then builds everything again. Game files, saves and settings are not touched.")
+                        "Genera el paquete de nuevo, reutilizando el trabajo ya hecho. No toca el juego, las partidas ni los ajustes.",
+                        "Builds the runtime pack again, reusing work already done. Game files, saves and settings are not touched.")
                     else t("Usa los archivos ya extraídos. No hace falta el NSP.",
                         "Uses the files already extracted. No NSP is needed."))
                 .setNegativeButton(t("Cancelar", "Cancel"), null)
