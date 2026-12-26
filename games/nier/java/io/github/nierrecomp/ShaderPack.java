@@ -219,6 +219,22 @@ public final class ShaderPack {
             runTool("split", "packer/shader_split.py", splitArgs, splitEnv, repo, logs, listener);
         }
 
+        // The split writes its tables beside the package; the compiler reads them from the game's profile.
+        // A release without committed tables (Asia) only has them after this copy.
+        try {
+            if (splitMap.length() == 0) throw new IOException("the split listed no shaders");
+            File profile = new File(repo, "games/" + gameId);
+            for (File table : new File[] {splitMap, splitFacts, splitPairs, psoPairs}) {
+                if (table.isFile()) {
+                    Files.copy(table.toPath(), new File(profile, table.getName()).toPath(),
+                            StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+        } catch (IOException e) {
+            throw failure("split", "Cannot hand the shader tables to the compiler: " + e.getMessage(),
+                    new File(logs, "split.log"), e);
+        }
+
         Map<String, String> vkEnv = new LinkedHashMap<>();
         vkEnv.put("DM_GAME", gameId);
         vkEnv.put("XLATE", "libdmsh_xlate.so");
