@@ -1109,6 +1109,11 @@ vka_shader *vka_shader_make(const vka_shlib *L, uint64_t key) {
         // vertical strips (DM_VK_UBWC=0 gives the same strips with no such view); the declared format's views stay off there (peanuts-docs/reference/rendering.md)
         // A compute shader's formats are read there too: img_retype (vka_draw.c) tells a raw access from a formatted one by them (vka_imgdecl.h vkid_float_rule)
         s->idecl_views = (uint8_t)(VKA_ENV("DM_VK_IMG_DECL", V.driver_id != VK_DRIVER_ID_QUALCOMM_PROPRIETARY) != 0);
+        { static const char *spd; static int spd_init;   // DM_VK_SPV_DUMP=<folder> (debug): each library shader's SPIR-V saved as <key>.spv
+          if (!spd_init) { spd = getenv("DM_VK_SPV_DUMP"); spd_init = 1; if (spd && *spd) mkdir(spd, 0777); }
+          if (spd && *spd && m) { size_t snb = 0; char se[96] = ""; uint32_t *sw = vka_shlib_spirv(L, m, &snb, se, sizeof se);
+              if (sw) { char sp[1024]; snprintf(sp, sizeof sp, "%s/%016llx.spv", spd, (unsigned long long)key);
+                        FILE *sf = fopen(sp, "wb"); if (sf) { fwrite(sw, 1, snb, sf); fclose(sf); } free(sw); } } }
         if (m && !why && (s->idecl_views || e->stage == DMSH_VK_STAGE_CS)) {
             int img = 0; for (uint32_t k = 0; k < s->e->bind_count; k++) img |= s->b[k].desc == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
             size_t nb = 0; char e3[96]; uint32_t *w = img ? vka_shlib_spirv(L, m, &nb, e3, sizeof e3) : NULL;
