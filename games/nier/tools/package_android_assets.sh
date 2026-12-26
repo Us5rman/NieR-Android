@@ -43,6 +43,10 @@ cp -a "$VENDOR/packer" "$ASSET_WORK/repo/packer"
 cp -a "$VENDOR/games/game.py" "$ASSET_WORK/repo/games/game.py"
 cp -a "$VENDOR/games/profile_guess.py" "$ASSET_WORK/repo/games/profile_guess.py"
 for p in $PROFILES; do cp -a "$VENDOR/games/$p" "$ASSET_WORK/repo/games/$p"; done
+# The split only writes shader_map.tsv into a profile that already has one (shader_split.py), and a
+# provisional profile such as the Asian release ships none. An empty map is the split's own
+# "full scan" marker, so the split then fills it in instead of skipping it.
+for p in $PROFILES; do : > "$ASSET_WORK/repo/games/$p/shader_map.tsv"; done
 mkdir -p "$ASSET_WORK/repo/engine/gfx" "$ASSET_WORK/repo/engine/peanuts"
 cp -a "$VENDOR/engine/gfx/nvn" "$ASSET_WORK/repo/engine/gfx/nvn"
 cp -a "$VENDOR/engine/peanuts/reuse" "$ASSET_WORK/repo/engine/peanuts/reuse"
