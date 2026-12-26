@@ -462,6 +462,20 @@ inline size_t emit_overlay(nx::plat::OverlayShape* shapes, size_t count, size_t 
     if (app) rows.push_back({"APP", num(s.app_mb) + "M", 0, 0});
     if ((app || show_vram) && s.vram_mb >= 0) rows.push_back({"VRAM", num(s.vram_mb) + "M", 0, 0});
 
+    if (const char* stat_file = std::getenv("NX_STAT_FILE")) {
+        static std::chrono::steady_clock::time_point last;
+        const auto now = std::chrono::steady_clock::now();
+        if (now - last > std::chrono::milliseconds(400)) {
+            last = now;
+            const std::string tmp = std::string(stat_file) + ".tmp";
+            if (FILE* f = std::fopen(tmp.c_str(), "w")) {
+                for (const Row& row : rows) std::fprintf(f, "%s\t%s\t%d\n", row.label.c_str(), row.value.c_str(), row.value_tint);
+                std::fclose(f);
+                std::rename(tmp.c_str(), stat_file);
+            }
+        }
+    }
+
     const std::string size = nx::plat::live_env("NX_STAT_SIZE");
     const float per_height = size == "s" ? 0.0028f : size == "l" ? 0.0048f : 0.0036f;
     const float cell = std::max(2.0f, std::floor(th * per_height + 0.5f));

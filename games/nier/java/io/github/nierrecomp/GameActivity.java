@@ -128,6 +128,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         env.add("DM_SAVE=" + save.getAbsolutePath());
         env.add("DM_TEMP=" + temp.getAbsolutePath());
         env.add("DM_VK_SHLIB=" + library.getAbsolutePath());
+        env.add("NX_STAT_FILE=" + new File(getFilesDir(), "fps_stats.txt").getAbsolutePath());
         // The driver picked in the launcher (Mali needs one, such as PanVK: the stock driver cannot map guest memory).
         File drivers = new File(files, "gpu_driver");
         if (!"1".equals(config.get("NX_SYSTEM_DRIVER"))) {
@@ -320,7 +321,12 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
             Map<String, String> config = Launcher.readConfig(new File(Launcher.dataDir(), "config.txt"));
-            if ("0".equals(config.get("NX_TOUCH_SHOW")) || "1".equals(config.get("NX_TOUCH_HIDE"))) return;
+            boolean stats = "1".equals(config.get("NX_SHOW_FPS")) || "1".equals(config.get("NX_STAT_ALL"));
+            if (stats) drawStats(canvas);
+            if ("0".equals(config.get("NX_TOUCH_SHOW")) || "1".equals(config.get("NX_TOUCH_HIDE"))) {
+                if (stats) postInvalidateDelayed(400);
+                return;
+            }
             int opacity = 85;
             try { opacity = Integer.parseInt(config.getOrDefault("NX_TOUCH_OPACITY", "85")); } catch (Exception ignored) { }
             opacity = Math.max(30, Math.min(100, opacity));
@@ -360,6 +366,50 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             }
             long now = android.os.SystemClock.uptimeMillis();
             if (now - lastRefresh > 90) { lastRefresh = now; postInvalidateDelayed(90); }
+        }
+
+        private void drawStats(Canvas canvas) {
+            File file = new File(getContext().getFilesDir(), "fps_stats.txt");
+            if (System.currentTimeMillis() - file.lastModified() > 5000) return;
+            List<String[]> rows = new ArrayList<>();
+            try (java.io.BufferedReader in = new java.io.BufferedReader(new java.io.FileReader(file))) {
+                for (String line; (line = in.readLine()) != null; ) {
+                    String[] part = line.split("\t");
+                    if (part.length == 3) rows.add(part);
+                }
+            } catch (java.io.IOException e) { return; }
+            if (rows.isEmpty()) return;
+            float row = 16f * density, pad = 8f * density, width = 170f * density;
+            float left = getWidth() * 0.17f, top = 6f * density;
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(Color.argb(170, 20, 20, 26));
+            canvas.drawRoundRect(left, top, left + width, top + pad * 2 + row * rows.size(), 12f * density, 12f * density, paint);
+            paint.setTextSize(12f * density);
+            for (int i = 0; i < rows.size(); i++) {
+                String[] part = rows.get(i);
+                float y = top + pad + row * i + 12f * density;
+                paint.setTextAlign(Paint.Align.LEFT);
+                paint.setColor(labelColor(part[0]));
+                canvas.drawText(part[0], left + pad, y, paint);
+                paint.setTextAlign(Paint.Align.RIGHT);
+                paint.setColor(valueColor(part[2]));
+                canvas.drawText(part[1], left + width - pad, y, paint);
+            }
+        }
+
+        private int labelColor(String label) {
+            if (label.startsWith("FPS")) return Color.rgb(225, 130, 175);
+            if (label.equals("GPU")) return Color.rgb(170, 140, 240);
+            if (label.equals("CPU")) return Color.rgb(120, 160, 240);
+            if (label.equals("RAM") || label.equals("VRAM")) return Color.rgb(100, 200, 170);
+            return Color.rgb(230, 110, 110);
+        }
+
+        private int valueColor(String tint) {
+            if ("1".equals(tint)) return Color.rgb(120, 230, 130);
+            if ("2".equals(tint)) return Color.rgb(250, 210, 90);
+            if ("3".equals(tint)) return Color.rgb(250, 105, 90);
+            return Color.WHITE;
         }
 
         private String touchLabel(int kind, int buttons, int stick) {
