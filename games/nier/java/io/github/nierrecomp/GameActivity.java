@@ -146,6 +146,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         env.add("DM_RENDER_SCALE=" + renderScale);
         env.add("DM_VK_CHUNK_PASS=0");
         env.add("DM_VK_GPUPROF=100");
+        env.add("DM_VK_GS_DROP=1");
         env.add("DM_VK_OCCLUSION=0");
         float drsFloor = 0.6f;
         try { drsFloor = Float.parseFloat(config.getOrDefault("NX_NIER_MIN_SCALE", "0.6")); } catch (Exception ignored) { }
