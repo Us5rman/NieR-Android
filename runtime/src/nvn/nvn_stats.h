@@ -432,15 +432,15 @@ inline size_t emit_overlay(nx::plat::OverlayShape* shapes, size_t count, size_t 
     int shown = 0, rendered = 0, ms10 = 0;
     fps_tick(shown, rendered, ms10);
     auto fps_tint = [](int v) { return v >= 50 ? 1 : v >= 30 ? 2 : 3; };
-    std::vector<Line> lines;
-    // The plain FPS line is gone: R = rendered (the game's own frame rate) and S = shown (frames that reach the
-    // screen) are stat options like the others.
-    if (show_rendered) lines.push_back({" FPS R " + num(std::min(rendered, 999)) + " ", fps_tint(rendered)});
-    if (show_shown) lines.push_back({" FPS S " + num(std::min(shown, 999)) + " ", fps_tint(shown)});
+    // Rows: a label on the left, the value right-aligned, every row the same width so the panel is one block.
+    constexpr size_t kLabelW = 9, kValueW = 15, kGroups = (kLabelW + kValueW) / 3;
+    struct Row { std::string label, value; int label_tint, value_tint; };
+    std::vector<Row> rows;
+    if (show_rendered) rows.push_back({"FPS R", num(std::min(rendered, 999)), 0, fps_tint(rendered)});
+    if (show_shown) rows.push_back({"FPS S", num(std::min(shown, 999)), 0, fps_tint(shown)});
     if (frame_time)
-        lines.push_back({" MS " + num(std::min(ms10, 9999) / 10) + "." + num(std::min(ms10, 9999) % 10) + " ",
-                         fps_tint(rendered)});
-    if (gpu) lines.push_back({" GPU " + num(s.gpu_pct) + "% ", tint_load(s.gpu_pct)});
+        rows.push_back({"MS", num(std::min(ms10, 9999) / 10) + "." + num(std::min(ms10, 9999) % 10), 0, fps_tint(rendered)});
+    if (gpu) rows.push_back({"GPU", num(s.gpu_pct) + "%", 0, tint_load(s.gpu_pct)});
     if (cpu) {
         int lo = 0, hi = n - 1;
         bool avg = mode == "avg";
@@ -449,37 +449,37 @@ inline size_t emit_overlay(nx::plat::OverlayShape* shapes, size_t count, size_t 
         else if (mode == "prime") lo = hi = n - 1;
         if (lo > hi) avg = true;
         if (avg) {
-            // CPU = all cores together, M = the busiest thread of the game (% of one core).
-            lines.push_back({" CPU " + num(s.avg_pct) + "% M " + num(s.hot_pct) + "% ", tint_load(std::max(s.avg_pct, s.hot_pct))});
+            rows.push_back({"CPU", num(s.avg_pct) + "% M " + num(s.hot_pct) + "%", 0,
+                            tint_load(std::max(s.avg_pct, s.hot_pct))});
         } else {
-            std::string l = " CPU";
+            std::string v;
             int worst = 0;
-            for (int i = lo; i <= hi; i++) l += " " + num(s.core_pct[i]), worst = std::max(worst, s.core_pct[i]);
-            lines.push_back({l + " ", tint_load(worst)});
+            for (int i = lo; i <= hi; i++) v += (v.empty() ? "" : " ") + num(s.core_pct[i]), worst = std::max(worst, s.core_pct[i]);
+            rows.push_back({"CPU", v, 0, tint_load(worst)});
         }
     }
-    if (ram) lines.push_back({" RAM " + num(s.ram_pct) + "% ", s.ram_pct < 75 ? 1 : s.ram_pct < 90 ? 2 : 3});
-    if (app) {
-        std::string l = " APP " + num(s.app_mb) + "M";
-        if (s.vram_mb >= 0) l += " VRAM " + num(s.vram_mb) + "M";
-        lines.push_back({l + " ", 0});
-    } else if (show_vram && s.vram_mb >= 0) {
-        lines.push_back({" VRAM " + num(s.vram_mb) + "M ", 0});
-    }
+    if (ram) rows.push_back({"RAM", num(s.ram_pct) + "%", 0, s.ram_pct < 75 ? 1 : s.ram_pct < 90 ? 2 : 3});
+    if (app) rows.push_back({"APP", num(s.app_mb) + "M", 0, 0});
+    if ((app || show_vram) && s.vram_mb >= 0) rows.push_back({"VRAM", num(s.vram_mb) + "M", 0, 0});
 
     const std::string size = nx::plat::live_env("NX_STAT_SIZE");
     const float per_height = size == "s" ? 0.0028f : size == "l" ? 0.0048f : 0.0036f;
     const float cell = std::max(2.0f, std::floor(th * per_height + 0.5f));
     const float r = cell * 10.0f / th;
     const float left = std::floor(0.175f * tw), top = std::floor(0.04f * th);
-    for (size_t li = 0; li < lines.size(); li++) {
-        const std::string& text = lines[li].text;
-        for (size_t g = 0; g * 3 < text.size() && count < max; g++) {
-            uint32_t label = 0;
-            for (size_t k = 0; k < 3 && g * 3 + k < text.size(); k++) label |= glyph_of(text[g * 3 + k]) << (6 * k);
+    for (size_t li = 0; li < rows.size(); li++) {
+        std::string label = rows[li].label.substr(0, kLabelW);
+        label.resize(kLabelW, ' ');
+        std::string value = rows[li].value.size() > kValueW ? rows[li].value.substr(rows[li].value.size() - kValueW) : rows[li].value;
+        value.insert(0, kValueW - value.size(), ' ');
+        const std::string text = label + value;
+        for (size_t g = 0; g < kGroups && count < max; g++) {
+            uint32_t glyphs = 0;
+            for (size_t k = 0; k < 3; k++) glyphs |= glyph_of(text[g * 3 + k]) << (6 * k);
+            const int tint = g * 3 < kLabelW ? rows[li].label_tint : rows[li].value_tint;
             const float x = (left + (9.0f + 18.0f * float(g)) * cell) / tw;
             const float y = (top + (4.5f + 9.0f * float(li)) * cell) / th;
-            shapes[count++] = {x, y, r, 0.25f * float(lines[li].tint), 4096u + label};
+            shapes[count++] = {x, y, r, 0.25f * float(tint), 4096u + glyphs};
         }
     }
     return count;
