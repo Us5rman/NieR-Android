@@ -1320,6 +1320,14 @@ int vka_prog_shaders(const prog_t *p, vka_progsh *out) {
             }
             continue;
         }
+        // DM_VK_GS_BYPASS=1: NieR's four geometry shaders pass each triangle through unchanged and also record the visible ones (an atomic counter and an index
+        // list). Leaving the stage out draws them from the vertex shader alone; the counter and the list are then not written
+        if (en->stage == DMSH_VK_STAGE_GS && VKA_ENV("DM_VK_GS_BYPASS", 0) &&
+            (key == 0x137b54dc5462e5bbull || key == 0x4a2b0df808307d63ull || key == 0x5dc6fcf19e502bf2ull || key == 0x636a45f7fa065f43ull)) {
+            static _Atomic int n;
+            if (atomic_fetch_add(&n, 1) < 8) VLOG("geometry shader %016llx: left out of its program (DM_VK_GS_BYPASS)", (unsigned long long)key);
+            continue;
+        }
         int st = vka_nvn_stage(en->stage);
         if (st < 0) { out->bad |= VKA_BAD_MISSING; continue; }   // (vka_shlib_open refuses a stage past DMSH_VK_STAGE_MS)
         if (out->sh[st]) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("program serial %llu has two %s shaders (%016llx, %016llx): the second is used", (unsigned long long)p->serial, stage_name(en->stage), (unsigned long long)out->sh[st]->key, (unsigned long long)key); }
