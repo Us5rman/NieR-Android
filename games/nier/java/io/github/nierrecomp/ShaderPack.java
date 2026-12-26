@@ -387,25 +387,28 @@ public final class ShaderPack {
 
     /** Reports the tool's newest "progress" line while it runs. */
     private static Thread follow(final File log, final String stage, final StageListener listener) {
-        Thread thread = new Thread(() -> {
-            java.util.regex.Pattern line = Pattern.compile("progress:? (\\d+)[/ ](\\d+)");
-            String last = "";
-            while (!Thread.currentThread().isInterrupted()) {
-                try (RandomAccessFile file = new RandomAccessFile(log, "r")) {
-                    byte[] tail = new byte[(int) Math.min(file.length(), 4096)];
-                    file.seek(file.length() - tail.length);
-                    file.readFully(tail);
-                    java.util.regex.Matcher m = line.matcher(new String(tail, StandardCharsets.UTF_8));
-                    String found = "";
-                    while (m.find()) found = "progress " + m.group(1) + " " + m.group(2);
-                    if (!found.isEmpty() && !found.equals(last)) notify(listener, stage, last = found);
-                } catch (IOException ignored) {
-                    // The log is being written; read it again next time.
-                }
-                try {
-                    Thread.sleep(700);
-                } catch (InterruptedException e) {
-                    return;
+        Thread thread = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                java.util.regex.Pattern line = Pattern.compile("progress:? (\\d+)[/ ](\\d+)");
+                String last = "";
+                while (!Thread.currentThread().isInterrupted()) {
+                    try (RandomAccessFile file = new RandomAccessFile(log, "r")) {
+                        byte[] tail = new byte[(int) Math.min(file.length(), 4096)];
+                        file.seek(file.length() - tail.length);
+                        file.readFully(tail);
+                        java.util.regex.Matcher m = line.matcher(new String(tail, StandardCharsets.UTF_8));
+                        String found = "";
+                        while (m.find()) found = "progress " + m.group(1) + " " + m.group(2);
+                        if (!found.isEmpty() && !found.equals(last)) ShaderPack.notify(listener, stage, last = found);
+                    } catch (IOException ignored) {
+                        // The log is being written; read it again next time.
+                    }
+                    try {
+                        Thread.sleep(700);
+                    } catch (InterruptedException e) {
+                        return;
+                    }
                 }
             }
         });

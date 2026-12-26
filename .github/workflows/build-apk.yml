@@ -31,12 +31,28 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # The payload depends on everything except the app's Java, Kotlin, manifest and resources.
+      - name: Hash native inputs
+        id: inputs
+        run: |
+          echo "hash=$(git ls-files -s | grep -vP '\t(games/nier/(java|kotlin|icon)/|games/nier/AndroidManifest\.xml|android/res/|signing/|docs/)|\.md$' | sha256sum | cut -c1-32)" >> "$GITHUB_OUTPUT"
+
+      # Saved when this job succeeds, so a failed APK job does not cost another native build.
+      - name: Restore payload
+        id: payload
+        uses: actions/cache@v4
+        with:
+          path: build/payload
+          key: payload-${{ runner.os }}-${{ steps.inputs.outputs.hash }}
+
       - name: Install zsh
+        if: steps.payload.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends zsh zip
 
       - name: Setup .NET 10
+        if: steps.payload.outputs.cache-hit != 'true'
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
@@ -44,6 +60,7 @@ jobs:
           cache-dependency-path: vendor/peanuts-native/packer/dmsh_xlate_android/**/*.csproj
 
       - name: Cache NDK
+        if: steps.payload.outputs.cache-hit != 'true'
         id: ndk-cache
         uses: actions/cache@v4
         with:
@@ -51,7 +68,7 @@ jobs:
           key: ndk-${{ runner.os }}-${{ env.NDK }}
 
       - name: Install NDK
-        if: steps.ndk-cache.outputs.cache-hit != 'true'
+        if: steps.payload.outputs.cache-hit != 'true' && steps.ndk-cache.outputs.cache-hit != 'true'
         run: |
           for i in 1 2 3; do
             rm -rf "$ANDROID_HOME/ndk/$NDK"
@@ -61,14 +78,17 @@ jobs:
           exit 1
 
       - name: Build upstream Android stage
+        if: steps.payload.outputs.cache-hit != 'true'
         run: zsh vendor/peanuts-native/packer/android/build.sh "$GITHUB_WORKSPACE/build/host" all
 
       - name: Build parallel pack workers
+        if: steps.payload.outputs.cache-hit != 'true'
         run: |
           ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK" sh vendor/peanuts-native/engine/peanuts/pack_worker/build.sh \
             "$GITHUB_WORKSPACE/build/host/stage" "$GITHUB_WORKSPACE/build/host/py/prefix/include/python3.14"
 
       - name: Configure Android arm64
+        if: steps.payload.outputs.cache-hit != 'true'
         run: |
           cmake -S . -B build/android-native -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/$NDK/build/cmake/android.toolchain.cmake" \
@@ -78,9 +98,11 @@ jobs:
             -DNX_HOST_PYTHON_INCLUDE="$GITHUB_WORKSPACE/build/host/py/prefix/include/python3.14"
 
       - name: Compile host, app bridge, importer, and embedded packer
+        if: steps.payload.outputs.cache-hit != 'true'
         run: cmake --build build/android-native --target nier_010056B015FE8000 nier_0100B8E016F76000 nierimport nxpack --parallel 2
 
       - name: Package runtime assets
+        if: steps.payload.outputs.cache-hit != 'true'
         run: |
           bash games/nier/tools/package_android_assets.sh \
             "$GITHUB_WORKSPACE/build/host" \
@@ -88,6 +110,7 @@ jobs:
             "$GITHUB_WORKSPACE/build/host-assets"
 
       - name: Assemble native libraries and payload
+        if: steps.payload.outputs.cache-hit != 'true'
         run: |
           OUT="$GITHUB_WORKSPACE/build/payload"
           LIB="$OUT/lib/arm64-v8a"
