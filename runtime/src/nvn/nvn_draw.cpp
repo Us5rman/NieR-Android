@@ -605,12 +605,19 @@ bool live_ui_draw(const Targets& t) {
 }
 
 bool draw_cap_ok() {
-    static const uint64_t cap = std::strtoull(plat::live_env("NX_DRAW_CAP").c_str(), nullptr, 10);
-    static std::atomic<uint64_t> frame{~0ull}, taken{0};
-    if (!cap) return true;
+    static std::atomic<uint64_t> frame{~0ull}, taken{0}, dropped{0}, cap{0};
     const uint64_t f = g_frame.load(std::memory_order_relaxed);
-    if (frame.exchange(f) != f) taken.store(0);
-    return taken.fetch_add(1) < cap;
+    if (frame.exchange(f) != f) {
+        taken.store(0, std::memory_order_relaxed);
+        cap.store(std::strtoull(plat::live_env("NX_DRAW_CAP").c_str(), nullptr, 10), std::memory_order_relaxed);
+        if (f % 300 == 0)
+            log("nvn: draw cap %llu: %llu draws dropped so far", (unsigned long long)cap.load(),
+                (unsigned long long)dropped.load());
+    }
+    const uint64_t c = cap.load(std::memory_order_relaxed);
+    if (!c || taken.fetch_add(1, std::memory_order_relaxed) < c) return true;
+    dropped.fetch_add(1, std::memory_order_relaxed);
+    return false;
 }
 
 bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, const Cmd& c) {
