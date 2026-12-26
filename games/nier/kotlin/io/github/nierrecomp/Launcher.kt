@@ -367,6 +367,9 @@ class Launcher : Activity() {
         opt("NX_MIN_RENDERER", "Minimizar renderizador", "Minimize Renderer", listOf("0", "2", "4", "1"),
                 listOf("Desactivado", "1 de cada 2 fotogramas", "1 de cada 4 fotogramas", "Como el menú (1 imagen por segundo)"),
                 listOf("Off", "Every 2nd frame", "Every 4th frame", "Like the menu (1 picture per second)"))
+        opt("NX_DRAW_CAP", "Límite de draws por fotograma (experimento)", "Draw limit per frame (experiment)",
+                listOf("0", "2000", "1000", "500", "250"),
+                listOf("Sin límite", "2000", "1000", "500", "250"), listOf("No limit", "2000", "1000", "500", "250"))
         opt("NX_DEBUG", "Modo depuración", "Debug mode", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
         opt("NX_SHOW_FPS", "Contador de FPS", "FPS counter", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))
         opt("NX_STAT_ALL", "› Mostrar todo", "› Show everything", onOff, listOf("Desactivado", "Activado"), listOf("Off", "On"))

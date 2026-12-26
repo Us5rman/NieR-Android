@@ -410,7 +410,7 @@ inline size_t emit_overlay(nx::plat::OverlayShape* shapes, size_t count, size_t 
         std::string e = nx::plat::live_env(k);
         return !e.empty() && e[0] == '1';
     };
-    const bool fps_on = flag("NX_SHOW_FPS");
+    const bool fps_on = flag("NX_SHOW_FPS") || flag("NX_STAT_ALL");
     const bool all = fps_on && flag("NX_STAT_ALL");
     const bool show_rendered = fps_on && (all || flag("NX_STAT_RENDERED"));
     const bool show_shown = fps_on && (all || flag("NX_STAT_SHOWN"));

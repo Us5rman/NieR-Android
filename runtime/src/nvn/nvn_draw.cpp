@@ -604,6 +604,15 @@ bool live_ui_draw(const Targets& t) {
     return t0 && t0->width >= 1280 && t0->format == 0x25 && t.depth && g_state.depth.depth_test;
 }
 
+bool draw_cap_ok() {
+    static const uint64_t cap = std::strtoull(plat::live_env("NX_DRAW_CAP").c_str(), nullptr, 10);
+    static std::atomic<uint64_t> frame{~0ull}, taken{0};
+    if (!cap) return true;
+    const uint64_t f = g_frame.load(std::memory_order_relaxed);
+    if (frame.exchange(f) != f) taken.store(0);
+    return taken.fetch_add(1) < cap;
+}
+
 bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, const Cmd& c) {
     impact::Scope imp(impact::kDrawRecord);
     g_stats.total++;
@@ -621,6 +630,7 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
         impact::g_bloom_skipped.fetch_add(1, std::memory_order_relaxed);
         return false;
     }
+    if (!draw_cap_ok()) return false;
     static thread_local std::vector<const ShaderInfo*> combined;
     const auto* shaders = bound_graphics_shaders(combined);
     if (!shaders || shaders->empty()) {
