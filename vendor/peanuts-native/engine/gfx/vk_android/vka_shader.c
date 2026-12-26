@@ -13,6 +13,7 @@
 #include "game_profile.h"
 #include "vka_spvpatch.h"
 #include "gs_opt_spv.h"
+#include "gs_pass_spv.h"
 <<<<<<< ours
 =======
 #include "gs_pass_spv.h"
@@ -513,6 +514,11 @@ static void prep_words(const dmsh_vk_entry *e, uint64_t key, uint32_t **w, size_
         if (c) { memcpy(c, vka_gs_pass_spv, sizeof vka_gs_pass_spv); free(*w); *w = c; *nb = sizeof vka_gs_pass_spv; }
     }
 >>>>>>> theirs
+    if (e->stage == DMSH_VK_STAGE_GS && VKA_ENV("DM_VK_GS_PASS", 0) &&
+        (key == 0x137b54dc5462e5bbull || key == 0x4a2b0df808307d63ull || key == 0x5dc6fcf19e502bf2ull || key == 0x636a45f7fa065f43ull)) {
+        uint32_t *c = malloc(sizeof vka_gs_pass_spv);
+        if (c) { memcpy(c, vka_gs_pass_spv, sizeof vka_gs_pass_spv); free(*w); *w = c; *nb = sizeof vka_gs_pass_spv; }
+    }
     if (e->stage == DMSH_VK_STAGE_GS && VKA_ENV("DM_VK_GS_OPT", 0)) {
         static const struct { uint64_t key; const uint32_t *w; size_t n; } opt[] = {
             {0x137b54dc5462e5bbull, vka_gs_opt_137b54dc5462e5bb, sizeof vka_gs_opt_137b54dc5462e5bb},
