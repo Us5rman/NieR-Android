@@ -191,10 +191,33 @@ public final class ShaderPack {
         splitEnv.put("DM_SPLIT_WORKER", worker);
         splitEnv.put("LD_LIBRARY_PATH", libraries);
         splitEnv.put("DM_SPLIT_RESUME", splitResume.getAbsolutePath());
-        runTool("split", "packer/shader_split.py", strings(new File(base, "romfs").getAbsolutePath(),
-                        new File(new File(base, "exefs"), "main").getAbsolutePath(), pkg.getAbsolutePath(),
-                        splitMap.getAbsolutePath(), splitFacts.getAbsolutePath(), splitPairs.getAbsolutePath(),
-                        psoPairs.getAbsolutePath()), splitEnv, repo, logs, listener);
+        // NieR keeps every NVN shader in data000.cpk (import/nier_shaders.cpp, the old importer, read nothing
+        // else), so the splitter gets a RomFS holding only that file instead of all of the game's.
+        File fullRomfs = new File(base, "romfs");
+        File shaderRomfs = new File(dump, "shader-romfs");
+        boolean narrowed = false;
+        try {
+            deleteTree(shaderRomfs);
+            File data000 = new File(romfs, "data000.cpk");
+            if (data000.isFile() && mkdirs(shaderRomfs)) {
+                Files.createSymbolicLink(new File(shaderRomfs, "data000.cpk").toPath(),
+                        data000.getCanonicalFile().toPath());
+                narrowed = true;
+            }
+        } catch (IOException | UnsupportedOperationException | SecurityException ignored) {
+            // No link: scan everything.
+        }
+        List<String> splitArgs = strings((narrowed ? shaderRomfs : fullRomfs).getAbsolutePath(),
+                new File(new File(base, "exefs"), "main").getAbsolutePath(), pkg.getAbsolutePath(),
+                splitMap.getAbsolutePath(), splitFacts.getAbsolutePath(), splitPairs.getAbsolutePath(),
+                psoPairs.getAbsolutePath());
+        try {
+            runTool("split", "packer/shader_split.py", splitArgs, splitEnv, repo, logs, listener);
+        } catch (PreparationException e) {
+            if (!narrowed) throw e;
+            splitArgs.set(0, fullRomfs.getAbsolutePath());
+            runTool("split", "packer/shader_split.py", splitArgs, splitEnv, repo, logs, listener);
+        }
 
         Map<String, String> vkEnv = new LinkedHashMap<>();
         vkEnv.put("DM_GAME", gameId);
