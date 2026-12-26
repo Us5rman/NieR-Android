@@ -160,6 +160,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         env.add("DM_OPMODE=" + ("0".equals(config.get("NX_HANDHELD")) ? "1" : "0"));
         String language = config.get("language");
         if (language != null && !language.isEmpty() && !"auto".equals(language)) env.add("DM_LANG=" + language);
+        for (java.util.Map.Entry<String, String> e : config.entrySet()) if (e.getKey().startsWith("DM_")) env.add(e.getKey() + "=" + e.getValue());
         return env.toArray(new String[0]);
     }
 
