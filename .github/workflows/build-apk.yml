@@ -99,7 +99,7 @@ jobs:
 
       - name: Compile host, app bridge, importer, and embedded packer
         if: steps.payload.outputs.cache-hit != 'true'
-        run: cmake --build build/android-native --target nier_010056B015FE8000 nier_0100B8E016F76000 nierimport nxpack --parallel 2
+        run: cmake --build build/android-native --target nier_010056B015FE8000 nier_0100B8E016F76000 nierimport nxpack nxadreno hook_impl main_hook --parallel 2
 
       - name: Package runtime assets
         if: steps.payload.outputs.cache-hit != 'true'
@@ -120,6 +120,7 @@ jobs:
           cp build/android-native/libnierimport.so "$LIB/libnierimport.so"
           cp build/android-native/libnxpack.so "$LIB/libnxpack.so"
           cp build/android-native/native-host/libnxhost_*.so "$LIB/"
+          cp build/android-native/native-host/{libnxadreno,libhook_impl,libmain_hook}.so "$LIB/"
           cp build/host-assets/pack/* "$OUT/assets/pack/"
           STRIP="$ANDROID_HOME/ndk/$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
           for f in "$LIB"/*.so; do "$STRIP" --strip-unneeded "$f"; done

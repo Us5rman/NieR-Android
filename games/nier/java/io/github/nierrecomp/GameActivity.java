@@ -105,7 +105,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         } catch (UnsatisfiedLinkError ignored) { }
     }
 
-    private static String[] runtimeEnvironment(File data, File pack, Map<String, String> config) {
+    private static String[] runtimeEnvironment(File data, File pack, Map<String, String> config, File files) {
         ArrayList<String> env = new ArrayList<>();
         File romfs = new File(data, "extract/romfs");
         File save = SaveFiles.saveDir();
@@ -128,6 +128,18 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
         env.add("DM_SAVE=" + save.getAbsolutePath());
         env.add("DM_TEMP=" + temp.getAbsolutePath());
         env.add("DM_VK_SHLIB=" + library.getAbsolutePath());
+        // The driver picked in the launcher (Mali needs one, such as PanVK: the stock driver cannot map guest memory).
+        File drivers = new File(files, "gpu_driver");
+        if (!"1".equals(config.get("NX_SYSTEM_DRIVER"))) {
+            try (java.io.BufferedReader reader = new java.io.BufferedReader(
+                    new java.io.FileReader(new File(drivers, "active.txt")))) {
+                String name = reader.readLine();
+                File driver = name == null ? null : new File(drivers, name.trim());
+                if (driver != null && driver.isFile()) env.add("DM_VK_DRIVER=" + driver.getAbsolutePath());
+            } catch (java.io.IOException ignored) {
+                // No driver picked: the system's is used.
+            }
+        }
         env.add("DM_FPS_TARGET=" + config.getOrDefault("NX_FPS_CAP", "60"));
         String res = config.getOrDefault("RESOLUTION", "720p");
         String renderScale = "1080p".equals(res) ? "1.0" : ("720p".equals(res) ? "0.67" : "0.5");
@@ -175,7 +187,7 @@ public class GameActivity extends Activity implements SurfaceHolder.Callback {
             File pack = new File(data, "runtime-pack");
             Map<String, String> config = Launcher.readConfig(new File(data, "config.txt"));
             applyTouchConfig(config);
-            String[] env = runtimeEnvironment(data, pack, config);
+            String[] env = runtimeEnvironment(data, pack, config, getFilesDir());
             int rc = nativeStart(new String[] {"nier", pack.getAbsolutePath()}, env,
                     new File(data, "nx.log").getAbsolutePath(), data.getAbsolutePath());
             if (rc != 0) throw new IllegalStateException("host could not start (" + rc + ")");
