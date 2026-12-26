@@ -12,6 +12,7 @@
 #include "../nvn/dmsh_chain_vk.h"
 #include "game_profile.h"
 #include "vka_spvpatch.h"
+#include "gs_opt_spv.h"
 #include "vka_dynsrc.h"
 #include "plat/plat.h"
 #include <stdio.h>
@@ -500,6 +501,21 @@ static void quad_shfl(uint64_t key, int stage, uint32_t **w, size_t *nb) {
 
 // The library's words for a module, made ready for this device: subgroups of one lane where the stage has none (single_lane), a geometry shader's empty runs filled (gs_fill)
 static void prep_words(const dmsh_vk_entry *e, uint64_t key, uint32_t **w, size_t *nb) {
+    if (e->stage == DMSH_VK_STAGE_GS && VKA_ENV("DM_VK_GS_OPT", 0)) {
+        static const struct { uint64_t key; const uint32_t *w; size_t n; } opt[] = {
+            {0x137b54dc5462e5bbull, vka_gs_opt_137b54dc5462e5bb, sizeof vka_gs_opt_137b54dc5462e5bb},
+            {0x4a2b0df808307d63ull, vka_gs_opt_4a2b0df808307d63, sizeof vka_gs_opt_4a2b0df808307d63},
+            {0x5dc6fcf19e502bf2ull, vka_gs_opt_5dc6fcf19e502bf2, sizeof vka_gs_opt_5dc6fcf19e502bf2},
+            {0x636a45f7fa065f43ull, vka_gs_opt_636a45f7fa065f43, sizeof vka_gs_opt_636a45f7fa065f43},
+        };
+        for (unsigned i = 0; i < sizeof opt / sizeof opt[0]; i++) if (key == opt[i].key) {
+            uint32_t *c = malloc(opt[i].n);
+            if (c) { memcpy(c, opt[i].w, opt[i].n); free(*w); *w = c; *nb = opt[i].n; }
+            static _Atomic int n;
+            if (atomic_fetch_add(&n, 1) < 4) VLOG("geometry shader %016llx: DM_VK_GS_OPT words", (unsigned long long)key);
+            break;
+        }
+    }
     if (e->stage == DMSH_VK_STAGE_FS) {   // apply depth precision to existing packs and every derived pixel module.
         size_t count = 0;
         uint32_t *precise = vka_spv_precise_depth(*w, *nb / sizeof **w, &count);
