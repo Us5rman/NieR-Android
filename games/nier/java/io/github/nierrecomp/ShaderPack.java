@@ -1,5 +1,6 @@
 package io.github.nierrecomp;
 
+import android.app.ActivityManager;
 import android.content.Context;
 import android.content.res.AssetManager;
 
@@ -173,7 +174,15 @@ public final class ShaderPack {
         splitEnv.put("DM_GAME", gameId);
         splitEnv.put("DM_SPLIT_TARGETED", "1");
         // shader_split.py reads J (not DM_SPLIT_J) for its worker count.
-        splitEnv.put("J", "1");
+        // Parallel workers: separate processes, run through the system linker (app files are not executable).
+        int workers = workerCount(context);
+        File workerProgram = new File(repo.getParentFile(), "python/bin/nxpack_worker");
+        String worker = workerProgram.isFile()
+                ? "/system/bin/linker64 '" + workerProgram.getAbsolutePath() + "'" : "";
+        String libraries = context.getApplicationInfo().nativeLibraryDir;
+        splitEnv.put("J", Integer.toString(worker.isEmpty() ? 1 : workers));
+        splitEnv.put("DM_SPLIT_WORKER", worker);
+        splitEnv.put("LD_LIBRARY_PATH", libraries);
         splitEnv.put("DM_SPLIT_RESUME", splitResume.getAbsolutePath());
         runTool("split", "packer/shader_split.py", strings(new File(base, "romfs").getAbsolutePath(),
                         new File(new File(base, "exefs"), "main").getAbsolutePath(), pkg.getAbsolutePath(),
@@ -188,8 +197,10 @@ public final class ShaderPack {
         vkEnv.put("DMSH_VK_ZSTD_LEVEL", "3");
         vkEnv.put("DMSH_VK_PROCS", "1");
         vkEnv.put("DMSH_VK_XLATE_J", "1");
-        // Validation and compression run off the GIL; translation itself stays at one call (XLATE_J).
-        vkEnv.put("J", Integer.toString(Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors() / 2))));
+        vkEnv.put("J", Integer.toString(workers));
+        vkEnv.put("DMSH_VK_WORKER", worker);
+        vkEnv.put("DMSH_VK_WORKERS", Integer.toString(worker.isEmpty() ? 1 : workers));
+        vkEnv.put("LD_LIBRARY_PATH", libraries);
         vkEnv.put("WORK", tmp.getAbsolutePath());
         runTool("vulkan", "packer/vk_android_build.py", strings("--target", "vulkan", pkg.getAbsolutePath(),
                         cache.getAbsolutePath()), vkEnv, repo, logs, listener);
@@ -342,7 +353,18 @@ public final class ShaderPack {
             for (Map.Entry<String, String> entry : env.entrySet()) {
                 envPairs[i++] = entry.getKey() + "=" + entry.getValue();
             }
-            int rc = run0(tool.getAbsolutePath(), args.toArray(new String[0]), envPairs, log.getAbsolutePath());
+            Thread follower = follow(log, stage, listener);
+            int rc;
+            try {
+                rc = run0(tool.getAbsolutePath(), args.toArray(new String[0]), envPairs, log.getAbsolutePath());
+            } finally {
+                follower.interrupt();
+                try {
+                    follower.join();   // no late progress after the stage is reported complete
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
             if (rc != 0) {
                 throw failure(stage, "stage failed with exit code " + rc + logTail(log), log, null);
             }
@@ -352,6 +374,43 @@ public final class ShaderPack {
         } catch (IOException | RuntimeException | UnsatisfiedLinkError e) {
             throw failure(stage, "Cannot run " + relativeTool + ": " + e.getMessage() + logTail(log), log, e);
         }
+    }
+
+    /** Up to four workers, leaving cores for the system and about 2 GB of RAM for each. */
+    private static int workerCount(Context context) {
+        ActivityManager.MemoryInfo memory = new ActivityManager.MemoryInfo();
+        ((ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE)).getMemoryInfo(memory);
+        int byMemory = (int) (memory.totalMem >> 31);
+        int byCores = Runtime.getRuntime().availableProcessors() - 2;
+        return Math.max(1, Math.min(4, Math.min(byMemory, byCores)));
+    }
+
+    /** Reports the tool's newest "progress" line while it runs. */
+    private static Thread follow(final File log, final String stage, final StageListener listener) {
+        Thread thread = new Thread(() -> {
+            java.util.regex.Pattern line = Pattern.compile("progress:? (\\d+)[/ ](\\d+)");
+            String last = "";
+            while (!Thread.currentThread().isInterrupted()) {
+                try (RandomAccessFile file = new RandomAccessFile(log, "r")) {
+                    byte[] tail = new byte[(int) Math.min(file.length(), 4096)];
+                    file.seek(file.length() - tail.length);
+                    file.readFully(tail);
+                    java.util.regex.Matcher m = line.matcher(new String(tail, StandardCharsets.UTF_8));
+                    String found = "";
+                    while (m.find()) found = "progress " + m.group(1) + " " + m.group(2);
+                    if (!found.isEmpty() && !found.equals(last)) notify(listener, stage, last = found);
+                } catch (IOException ignored) {
+                    // The log is being written; read it again next time.
+                }
+                try {
+                    Thread.sleep(700);
+                } catch (InterruptedException e) {
+                    return;
+                }
+            }
+        });
+        thread.start();
+        return thread;
     }
 
     private static void linkOrCopy(File source, File destination) throws IOException {

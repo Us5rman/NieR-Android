@@ -35,7 +35,21 @@ public class ImportActivity extends Activity {
     volatile boolean packing;
     boolean test;
     boolean rebuild, failed;
-    private TextView percent, steps;
+    private TextView percent;
+    private final TextView[] rows = new TextView[5];
+    private final boolean[] open = new boolean[5];
+    private final int[] done = new int[5], total = new int[5];
+    private final long[] began = new long[5], took = new long[5], firstAt = new long[5];
+    private final int[] firstDone = new int[5];
+    private int current = -1, beat;
+    private final Runnable ticker = new Runnable() {
+        @Override
+        public void run() {
+            beat++;
+            renderSteps();
+            ui.postDelayed(this, 500);
+        }
+    };
     private Button copy;
     private String details = "";
 
@@ -85,11 +99,20 @@ public class ImportActivity extends Activity {
         bar.setProgressBackgroundTintList(ColorStateList.valueOf(Yorha.INK_SOFT));
         bar.setScaleY(2f);
         root.addView(bar, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(16)));
-        steps = label(15, Yorha.INK_SOFT);
-        steps.setPadding(0, dp(12), 0, 0);
-        steps.setLineSpacing(dp(4), 1f);
-        showStep(-1);
-        root.addView(steps);
+        for (int i = 0; i < rows.length; i++) {
+            final int step = i;
+            rows[i] = label(15, Yorha.INK_SOFT);
+            rows[i].setPadding(0, dp(10), 0, 0);
+            rows[i].setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    open[step] = !open[step];
+                    renderSteps();
+                }
+            });
+            root.addView(rows[i]);
+        }
+        renderSteps();
         status = label(15, Yorha.INK_DEEP);
         status.setPadding(0, dp(12), 0, dp(16));
         root.addView(status);
@@ -147,16 +170,62 @@ public class ImportActivity extends Activity {
         }
     }
 
-    private void showStep(int current) {
+    private void showStep(int step) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (step == current) return;
+        if (current >= 0 && current < rows.length) {
+            took[current] = now - began[current];
+            open[current] = false;
+        }
+        current = step;
+        if (step >= 0 && step < rows.length) {
+            began[step] = now;
+            open[step] = true;
+            ui.removeCallbacks(ticker);
+            ui.post(ticker);
+        } else {
+            ui.removeCallbacks(ticker);
+        }
+        renderSteps();
+    }
+
+    private void renderSteps() {
         String[] names = {t("Comprobar archivos", "Check files"), t("Código del juego", "Game code"),
                 t("Analizar shaders", "Analyze shaders"), t("Compilar shaders", "Compile shaders"),
                 t("Empaquetar", "Package")};
-        StringBuilder text = new StringBuilder();
-        for (int i = 0; i < names.length; i++) {
-            if (i > 0) text.append('\n');
-            text.append(i < current ? "■  " : i == current ? "▶  " : "□  ").append(names[i]);
+        String[] about = {t("Prepara las herramientas", "Unpacks the tools"),
+                t("Reescribe el código del juego", "Rewrites the game code"),
+                t("Busca shaders en los archivos", "Finds shaders in the game files"),
+                t("Traduce los shaders a Vulkan", "Translates shaders to Vulkan"),
+                t("Escribe el paquete", "Writes the runtime pack")};
+        long now = android.os.SystemClock.elapsedRealtime();
+        for (int i = 0; i < rows.length; i++) {
+            if (rows[i] == null) continue;
+            boolean finished = i < current, active = i == current;
+            int share = finished ? 100 : total[i] > 0 ? (int) (100L * done[i] / total[i]) : 0;
+            String mark = finished ? "■" : active ? new String[]{"◐", "◓", "◑", "◒"}[beat % 4] : "□";
+            StringBuilder text = new StringBuilder(mark).append("  ").append(names[i])
+                    .append("   ").append(share).append('%').append(open[i] ? "  ▴" : "  ▾");
+            if (open[i]) {
+                text.append("\n      ").append(about[i]);
+                if (active && total[i] > 0) text.append("\n      ").append(done[i]).append(" / ").append(total[i]);
+                if (active) text.append("\n      ").append(t("Tiempo: ", "Elapsed: ")).append(clock(now - began[i]));
+                if (finished) text.append("\n      ").append(t("Duró ", "Took ")).append(clock(took[i]));
+                int gained = done[i] - firstDone[i];
+                if (active && gained > 3 && total[i] > done[i]) {
+                    text.append(t("  ·  quedan aprox. ", "  ·  about "))
+                            .append(clock((now - firstAt[i]) * (total[i] - done[i]) / gained))
+                            .append(t("", " left"));
+                }
+            }
+            rows[i].setTextColor(active ? Yorha.INK_DEEP : Yorha.INK_SOFT);
+            rows[i].setText(text);
         }
-        steps.setText(text);
+    }
+
+    private static String clock(long millis) {
+        long seconds = millis / 1000;
+        return String.format(java.util.Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60);
     }
 
     private TextView label(int size, int color) {
@@ -250,9 +319,25 @@ public class ImportActivity extends Activity {
                     public void run() {
                         if (!running) return;
                         int[] range = packRange(stage);
+                        int step = java.util.Arrays.asList("runtime", "code", "split", "vulkan", "pack").indexOf(stage);
+                        if (message != null && message.startsWith("progress ") && step >= 0) {
+                            String[] part = message.split(" ");
+                            showStep(step);
+                            done[step] = Integer.parseInt(part[1]);
+                            total[step] = Math.max(1, Integer.parseInt(part[2]));
+                            // The compiler restarts its count between phases; restart the estimate with it.
+                            if (firstAt[step] == 0 || done[step] < firstDone[step]) {
+                                firstAt[step] = android.os.SystemClock.elapsedRealtime();
+                                firstDone[step] = done[step];
+                            }
+                            bar.setProgress(range[0] + (int) ((long) (range[1] - range[0])
+                                    * Math.min(done[step], total[step]) / total[step]));
+                            renderSteps();
+                            return;
+                        }
                         boolean completed = message != null && message.startsWith("Completed ");
                         bar.setProgress(completed ? range[1] : range[0]);
-                        showStep(java.util.Arrays.asList("runtime", "code", "split", "vulkan", "pack").indexOf(stage));
+                        showStep(step);
                         status.setText(stageLabel(stage));
                     }
                 });
@@ -298,6 +383,7 @@ public class ImportActivity extends Activity {
             public void run() {
                 running = false;
                 packing = false;
+                ui.removeCallbacks(ticker);
                 back.setVisibility(View.VISIBLE);
                 failed = !success;
                 if (failed) back.setText(t("Reintentar", "Try again"));

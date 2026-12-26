@@ -63,6 +63,11 @@ jobs:
       - name: Build upstream Android stage
         run: zsh vendor/peanuts-native/packer/android/build.sh "$GITHUB_WORKSPACE/build/host" all
 
+      - name: Build parallel pack workers
+        run: |
+          ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK" sh vendor/peanuts-native/engine/peanuts/pack_worker/build.sh \
+            "$GITHUB_WORKSPACE/build/host/stage" "$GITHUB_WORKSPACE/build/host/py/prefix/include/python3.14"
+
       - name: Configure Android arm64
         run: |
           cmake -S . -B build/android-native -G Ninja -DCMAKE_BUILD_TYPE=Release \
